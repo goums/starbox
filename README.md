@@ -24,6 +24,8 @@ Every sandbox/VM you have running, across 13 sandbox providers, as units on a 3D
 
 Simbox shows **currently existing** sandboxes: stopped/terminated ones are hidden and counted in a **"+N stopped"** button in the top bar (click to reveal up to 150 of the newest per provider; the rest are counted but not drawn, so a 3,000-sandbox account stays smooth). Where a provider API can filter by state (munito, run.cloud) only live sandboxes are fetched every poll; the full list is refreshed every 5 minutes for the counter.
 
+![Stopped sandboxes revealed (capped)](docs/stopped-revealed.jpg)
+
 Options: `--port N` (or `SIMBOX_PORT`, default 1420, falls back to the next free port), `--env FILE`, `--no-open` (or `SIMBOX_OPEN=0`), `SIMBOX_POLL_SECONDS` (default 15), `SIMBOX_FULL_POLL_SECONDS` (default 300).
 
 **Debugging a provider:** `npx github:goums/simbox --inspect` calls each configured provider once and prints the redacted shape of its first raw list item (field names and value types only, no values) plus how well the fields mapped, then exits. Paste that output into an issue when a provider shows the wrong sizes or no project grouping.
