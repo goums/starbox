@@ -72,6 +72,7 @@ function renderChips() {
     const id = c.dataset.p as ProviderId; hidden.has(id) ? hidden.delete(id) : hidden.add(id);
     bf.setProviderFilter?.(hidden.size ? new Set(PROVIDERS.map((p) => p.id).filter((i) => !hidden.has(i))) : null); renderChips();
   }));
+  renderEmpty(isDemo);
   const run = units.filter((u) => u.state === "running").length;
   $("totals").textContent = `${units.length} units · ${run} running`;
   const m = $("mode"); m.textContent = isDemo ? "DEMO" : "LIVE"; m.className = "mode " + (isDemo ? "demo" : "");
@@ -134,4 +135,20 @@ function startDemoBackdrop() {
   setUnits(demo.snapshot());
   settings.demo = false;
   $("mode").textContent = "DEMO"; $("mode").className = "mode demo";
+}
+
+function renderEmpty(isDemo: boolean) {
+  let el = document.getElementById("empty");
+  if (isDemo || units.length || !live) { el?.remove(); return; }
+  if (!el) { el = document.createElement("div"); el.id = "empty"; document.body.appendChild(el); }
+  const rows = [...live.status.entries()].map(([id, st]) => {
+    const p = BY_ID[id];
+    const txt = st.state === "ok" ? "connected, no sandboxes running" : st.state === "loading" ? "checking…" : st.state === "auth" ? "key rejected (401/403): check the key"
+      : st.state === "cors" ? "blocked by the browser (needs CORS): " + p.corsNote : (st.message ?? "error");
+    return `<li><i style="background:${p.color}"></i><b>${p.name}</b> ${txt}</li>`;
+  }).join("");
+  el.innerHTML = `<h2>The battlefield is quiet…</h2><p>No units to show yet.</p><ul>${rows}</ul><div class="actions"><button id="e-keys" class="primary">🔑 Providers</button><button id="e-demo">▶ Demo mode</button></div>`;
+  el.querySelector("#e-keys")!.addEventListener("click", () => openProviders(true));
+  el.querySelector("#e-demo")!.addEventListener("click", startDemo);
+  bf.focus("");
 }

@@ -75,3 +75,11 @@ details.adv { margin-top:10px; } details.adv summary { cursor:pointer; color:var
 .fine { color:var(--dim); font-size:12px; }
 .oauth-btn { width:100%; background:linear-gradient(#2b78d4,#14438a); border-color:#7bb4ff; font-weight:700; }
 @media (max-width:900px) { #chips { display:none; } #panel { left:12px; width:auto; } .brand b { display:none; } }
+
+#empty { position:fixed; left:50%; top:46%; transform:translate(-50%,-50%); z-index:15; width:min(560px,92vw); background:linear-gradient(#25222fee,#15131cee); border:2px solid var(--gold2); border-radius:12px; padding:18px 22px; text-align:center; box-shadow:0 10px 40px #000a; }
+#empty h2 { margin:0 0 4px; font-family:Georgia,serif; color:var(--gold); letter-spacing:.06em; }
+#empty ul { list-style:none; padding:0; margin:10px 0; text-align:left; font-size:12px; color:var(--dim); }
+#empty li { margin:5px 0; } #empty li i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
+#empty li b { color:var(--ink); } #empty .actions { justify-content:center; }
+.card { align-self:start; }
+@media (max-width:640px) { #help, #totals { display:none; } #hud { padding:6px 8px; gap:6px; } .brand { letter-spacing:.06em; font-size:12px; } .hud-btns button { padding:5px 9px; } }
