@@ -1,10 +1,10 @@
 import { PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
 import { clamp, type Layout, type Point } from "./layout";
 
-const incline = 48 * Math.PI / 180;
+const incline = 53 * Math.PI / 180;
 const sine = Math.sin(incline), cosine = Math.cos(incline);
 const ground = new Plane(new Vector3(0, 1, 0));
-const lens = 36;
+const lens = 25;
 const fov = Math.tan(lens * Math.PI / 360);
 
 export function createCamera(canvas: HTMLCanvasElement, pick: (ray: Raycaster, click: boolean, twice: boolean) => void,
@@ -37,9 +37,9 @@ export function createCamera(canvas: HTMLCanvasElement, pick: (ray: Raycaster, c
   function fit(map: Layout, snap = false) {
     world = map;
     bounds = Math.max(map.width, map.depth) + 7;
-    const target = map.depth * .13 - 1;
-    const full = Math.max(22, (map.depth + 1) * sine / fov * 1.09 + map.depth * .23,
-      (map.width + 1) / (camera.aspect * fov) * 1.06 + map.depth * .47);
+    const target = map.depth * fov * cosine / sine - .75;
+    const full = Math.max(22, (map.depth + 2) * sine / fov * 1.055,
+      (map.width + 1) / (camera.aspect * fov) * 1.04 + map.depth * cosine);
     maxDistance = Math.max(full * 1.3, 41);
     if (!overview) return;
     follow = undefined; tx = ty = 0; tz = target; td = full;
@@ -111,7 +111,7 @@ export function createCamera(canvas: HTMLCanvasElement, pick: (ray: Raycaster, c
   canvas.addEventListener("pointerleave", () => { hovering = false; leave(); }, options);
   canvas.addEventListener("dblclick", e => { const p = local(e); pick(getRay(p.x, p.y), false, true); }, options);
   window.addEventListener("keydown", e => {
-    if (e.altKey || e.metaKey || e.ctrlKey || (e.target instanceof HTMLElement &&
+    if (document.querySelector("dialog[open],.overlay") || e.altKey || e.metaKey || e.ctrlKey || (e.target instanceof HTMLElement &&
         e.target.closest("input,textarea,select,[contenteditable=true]"))) return;
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(e.code)) {
       keys.add(e.code); e.preventDefault();

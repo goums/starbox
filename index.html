@@ -3,27 +3,45 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sandbox RTS — your sandboxes, as a fleet in space</title>
+  <title>Simbox — sandbox fleet command</title>
   <meta name="description" content="Frontend-only 3D real-time-strategy view of every sandbox you have running across providers." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%2305070d'/%3E%3Cpath d='M12 3l7 15-7-3-7 3z' fill='%2374e3ff'/%3E%3C/svg%3E" />
 </head>
 <body>
-  <div id="stage"></div>
   <header id="hud">
-    <div class="brand"><svg class="brand-ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 15-7-3-7 3z" fill="#74e3ff"/></svg><b>SANDBOX RTS</b><span class="mode" id="mode"></span></div>
-    <div id="chips"></div>
-    <div class="hud-btns">
-      <span id="totals"></span>
-      <button id="btn-stopped" hidden title="Show stopped sandboxes"></button>
-      <button id="btn-refresh" title="Refresh now (R)">⟳</button>
-      <button id="btn-mute" title="Toggle unit voices">🔊</button>
-      <button id="btn-keys" title="Providers &amp; keys">🔑 Providers</button>
-    </div>
+    <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" fill="currentColor"><path d="M13 1 25 8 13 15 1 8zM1 12l12 7 12-7v5l-12 7-12-7z"/></svg><b>SIMBOX</b><span class="mode" id="mode"></span></div>
+    <nav id="chips" aria-label="Filter providers"></nav>
+    <div id="totals"></div>
   </header>
-  <aside id="panel" hidden></aside>
+  <main id="stage" data-radar="radar" aria-label="Sandbox fleet"></main>
+  <footer id="console">
+    <section class="bay map-bay">
+      <h2><i></i>Sector map <span id="base-count"></span></h2>
+      <div id="radar"></div>
+    </section>
+    <section class="bay" id="panel" aria-label="Fleet information"></section>
+    <section class="bay command-bay">
+      <h2><i></i>Commands</h2>
+      <div id="commands"></div>
+    </section>
+  </footer>
   <div id="subtitle" hidden></div>
   <div id="toasts"></div>
-  <div id="help">WASD / drag: pan · wheel: zoom · Q/E: rotate · click a unit · double-click: focus</div>
+  <dialog id="help">
+    <form method="dialog"><button aria-label="Close help">×</button></form>
+    <h2>Field controls</h2>
+    <dl>
+      <dt>Pan</dt><dd>Drag, WASD or arrows</dd>
+      <dt>Zoom</dt><dd>Wheel or pinch</dd>
+      <dt>Rotate</dt><dd>Q / E</dd>
+      <dt>Select a unit</dt><dd>Click · Esc to clear</dd>
+      <dt>Focus a unit or base</dt><dd>Double-click</dd>
+      <dt>Jump to a location</dt><dd>Click the sector map</dd>
+      <dt>Filter providers</dt><dd>Toggle the top icons</dd>
+    </dl>
+    <h2>Commands</h2>
+    <dl id="hotkeys"></dl>
+  </dialog>
   <div id="modal-root"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

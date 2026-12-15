@@ -7,7 +7,7 @@ import type { Battlefield, BattlefieldOptions } from "./Battlefield.contract";
 import { actor, type Actor, createArmy } from "./army";
 import { createCamera } from "./camera";
 import { createHud } from "./hud";
-import { layout, tier } from "./layout";
+import { corner, layout, tier } from "./layout";
 import { backdrop, sector } from "./space";
 import { postfx } from "./postfx";
 
@@ -56,9 +56,12 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
     if (twice) {
       if (found) focus(found.unit.id);
       else {
+        ray.ray.at(-ray.ray.origin.y / ray.ray.direction.y, hit);
         for (const b of map.bases) {
-          sphere.center.set(b.x, 1, b.z); sphere.radius = b.radius;
-          if (ray.ray.intersectsSphere(sphere)) { focus(b.key || "Unassigned"); break; }
+          const dx = Math.abs(hit.x - b.x), dz = Math.abs(hit.z - b.z);
+          if (dx < b.halfWidth && dz < b.radius && dx + dz < b.halfWidth + b.radius * (1 - corner)) {
+            focus(b.key || "Unassigned"); break;
+          }
         }
       }
     } else if (click) {
@@ -74,11 +77,15 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
     if (!id) return rig.home();
     const a = actors.get(id);
     if (a && !a.death) {
-      rig.track(a, Math.max(6.2, 7.4 * a.size / Math.min(1, rig.camera.aspect * 1.3)));
+      rig.track(a, Math.max(10, 11.8 * a.size / Math.min(1, rig.camera.aspect * 1.3)));
       return;
     }
     const base = map.bases.find(b => (b.key || "Unassigned") === id);
-    if (base) rig.moveTo(base, Math.max(20, 3.05 * base.radius / Math.min(1, rig.camera.aspect)));
+    if (base) {
+      const side = Math.abs(Math.sin(rig.yaw)), front = Math.abs(Math.cos(rig.yaw));
+      const z = front * base.radius + side * base.halfWidth, x = front * base.halfWidth + side * base.radius;
+      rig.moveTo(base, Math.max(4.65 * z, 4.9 * x / rig.camera.aspect + .6 * z));
+    }
   }
   function resize() {
     const w = Math.max(container.clientWidth, 1), h = Math.max(container.clientHeight, 1);
@@ -91,7 +98,7 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
   function setUnits(units: Unit[]) {
     const first = !map.bases.length;
     const nextMap = layout(units);
-    const next = JSON.stringify(nextMap.bases.map(b => [b.key, b.x, b.z, b.radius, b.color, b.modules]));
+    const next = JSON.stringify(nextMap.bases.map(b => [b.key, b.x, b.z, b.radius, b.color, b.scale]));
     if (next !== signature) {
       signature = next;
       if (space) { scene.remove(space.group); space.dispose(); }
@@ -120,7 +127,7 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
     for (const [id, a] of actors) if (!alive.has(id) && !a.death) a.death = .001;
     if (selected && !alive.has(selected)) selected = null;
     if (hover && !alive.has(hover)) setHover();
-    hud.setBases(map.bases, shown);
+    hud.setBases(map, shown);
   }
   let frame = 0, last = 0, t = 0;
   const stats = { frames: 0, cpu: 0, submit: 0, calls: 0, triangles: 0, quality: 0 };
@@ -157,7 +164,7 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
     setProviderFilter(visible) {
       filter = visible;
       if (hover && !shown(actors.get(hover)!.unit)) setHover();
-      hud.setBases(map.bases, shown);
+      hud.setBases(map, shown);
     },
     dispose() {
       cancelAnimationFrame(frame);

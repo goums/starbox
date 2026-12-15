@@ -4,7 +4,7 @@ import {
   TorusGeometry, Vector3,
 } from "three";
 
-type Shape = "box" | "ball" | "rock" | "gem" | "ring" | "cylinder" | "cone" | "spire" | "roof" | "taper" | "trunk";
+type Shape = "box" | "ball" | "rock" | "gem" | "ring" | "cylinder" | "cone" | "spire" | "roof" | "taper" | "dish" | "trunk";
 const shapes: Record<Shape, BufferGeometry> = {
   box: new BoxGeometry(),
   ball: new DodecahedronGeometry(.5),
@@ -16,6 +16,7 @@ const shapes: Record<Shape, BufferGeometry> = {
   spire: new CylinderGeometry(0, .5, 1, 4).rotateY(Math.PI / 4).scale(Math.SQRT2, 1, Math.SQRT2),
   roof: new CylinderGeometry(.23, .5, 1, 4).rotateY(Math.PI / 4).scale(Math.SQRT2, 1, Math.SQRT2),
   taper: new CylinderGeometry(.32, .5, 1, 8),
+  dish: new CylinderGeometry(.29, .5, 1, 16),
   trunk: new CylinderGeometry(.33, .5, 1, 5),
 };
 const v = new Vector3(), pos = new Vector3(), scale = new Vector3();
@@ -98,11 +99,11 @@ export class Builder {
       [r - cut, b], [l + cut, b], [l, b - cut], [l, a + cut],
     ]);
   }
-  add(other: Builder, x: number, y: number, z: number, size = 1, angle = 0) {
-    const cos = Math.cos(angle) * size, sin = Math.sin(angle) * size;
+  add(other: Builder, x: number, y: number, z: number, size = 1, angle = 0, pitch = 0) {
+    m.compose(pos.set(x, y, z), q.setFromEuler(euler.set(pitch, angle, 0, "YXZ")), scale.setScalar(size));
     for (let i = 0; i < other.positions.length; i += 3) {
-      const [dx, dy, dz] = [other.positions[i], other.positions[i + 1], other.positions[i + 2]];
-      this.positions.push(x + dx * cos + dz * sin, y + dy * size, z + dz * cos - dx * sin);
+      v.fromArray(other.positions, i).applyMatrix4(m);
+      this.positions.push(v.x, v.y, v.z);
       this.colors.push(other.colors[i], other.colors[i + 1], other.colors[i + 2]);
     }
     return this;

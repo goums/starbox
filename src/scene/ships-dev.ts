@@ -1,7 +1,7 @@
 import {
-  BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Group, HemisphereLight,
-  Mesh, MeshBasicMaterial, MeshLambertMaterial, OrthographicCamera, Points, PointsMaterial,
-  ReinhardToneMapping, Scene, Vector2, WebGLRenderer,
+  Box3, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Group, HemisphereLight,
+  LinearToneMapping, Mesh, MeshBasicMaterial, MeshLambertMaterial, OrthographicCamera, Points,
+  PointsMaterial, Scene, Vector2, Vector3, WebGLRenderer,
 } from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -17,18 +17,18 @@ const single = ids.find(id => id === params.get("ship"));
 const main = document.querySelector("main")!;
 const pause = document.querySelector("button")!;
 const renderer = new WebGLRenderer({ canvas: document.querySelector("canvas")! });
-renderer.toneMapping = ReinhardToneMapping;
-renderer.toneMappingExposure = 1.21;
+renderer.toneMapping = LinearToneMapping;
+renderer.toneMappingExposure = .97;
 const scene = new Scene(), camera = new OrthographicCamera(0, 1, 1, 0, 1, 5000);
 camera.position.z = 2500;
 scene.background = new Color("#080E1B");
-const key = new DirectionalLight("#FFF5E9", 2.52), rim = new DirectionalLight("#A4C3FF", 2.7);
-key.position.set(-4, 6, 4);
-rim.position.set(3, 2, -4);
-scene.add(key, rim, new HemisphereLight("#F3F6FF", "#B3C5F4", 1.33));
+const key = new DirectionalLight("#FFF5E9", 2.86), rim = new DirectionalLight("#A4C3FF", 1.55);
+key.position.set(4, 7, 4);
+rim.position.set(-5, 1, -3);
+scene.add(key, rim, new HemisphereLight("#F3F6FF", "#B3C5F4", 1.21));
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new Vector2(), .24, .32, 1.08));
+composer.addPass(new UnrealBloomPass(new Vector2(), .15, .32, 1.36));
 composer.addPass(new OutputPass());
 
 const sky = new BufferGeometry();
@@ -82,12 +82,11 @@ if (single) {
 let spinning = !params.has("still") && !matchMedia("(prefers-reduced-motion)").matches;
 let angle = Number(params.get("angle") ?? .685);
 let then = 0;
-function render() {
+function pose() {
   for (const { ship, rotor, id } of slots) {
     ship.rotation.y = angle;
     rotor.rotation.y = fleet.get(id)!.orbit ? angle * 6 : Math.sin(angle * 11) * (id === "lizard" ? .23 : .052);
   }
-  composer.render();
 }
 function resize() {
   const w = main.offsetWidth, h = main.offsetHeight;
@@ -101,17 +100,23 @@ function resize() {
   renderer.setSize(w, h);
   composer.setPixelRatio(ratio);
   composer.setSize(w, h);
+  pose();
   for (const { base, frame, mini } of slots) {
     const rect = frame.getBoundingClientRect();
     base.position.set(rect.left + scrollX + rect.width / 2, -rect.top - scrollY - rect.height / 2, 0);
-    base.scale.setScalar(mini ? 20 : Math.min(rect.width, rect.height) / 3.06);
+    if (mini) {
+      base.scale.setScalar(1);
+      const size = new Box3().setFromObject(base, true).getSize(new Vector3());
+      base.scale.setScalar(48 / Math.max(size.x, size.y));
+    } else base.scale.setScalar(Math.min(rect.width, rect.height) / 3.06);
   }
-  render();
+  composer.render();
 }
 function animate(now: number) {
   angle += Math.min(150, now - then) * .000215;
   then = now;
-  render();
+  pose();
+  composer.render();
 }
 function updateRotation() {
   pause.textContent = spinning ? "Pause rotation" : "Rotate ships";

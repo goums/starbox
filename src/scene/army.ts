@@ -4,7 +4,7 @@ import {
   PlaneGeometry, Quaternion, Vector3,
 } from "three";
 import type { ProviderId, Unit } from "../types";
-import { type Base, clamp, colors, hash, random, type Slot, tau, tier } from "./layout";
+import { type Base, berth, clamp, colors, hash, random, type Slot, tau, tier } from "./layout";
 import { model } from "./models";
 import type { Marker } from "./hud";
 
@@ -25,16 +25,25 @@ export interface Actor extends Marker {
 export function actor(unit: Unit, port: Base, slot: Slot, delay: number): Actor {
   const phase = random(hash(unit.id))() * tau;
   return {
-    x: port.x + slot.x, z: port.z + slot.z, port, slot, unit, phase, angle: slot.angle, age: -delay, death: 0,
+    x: port.x + slot.x, z: port.z + slot.z, port, slot, unit, phase, angle: 0, age: -delay, death: 0,
     size: tier(unit), goal: tier(unit), visible: false, altitude: 0, center: 0,
   };
 }
-function decal(type: "ring" | "halo" | "portal") {
+function decal(type: "ring" | "halo" | "portal" | "berth") {
   const c = document.createElement("canvas"); c.width = c.height = type === "ring" ? 512 : 128;
   const ctx = c.getContext("2d")!;
   ctx.scale(c.width / 128, c.height / 128);
   const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  if (type === "halo") {
+  if (type === "berth") {
+    grad.addColorStop(0, "#000918ee"); grad.addColorStop(.54, "#010812ac"); grad.addColorStop(1, "#00091800");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = "#d4e5f39c"; ctx.lineWidth = 2.5; ctx.translate(64, 64);
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(tau / 4); ctx.beginPath(); ctx.moveTo(23, 45); ctx.lineTo(37, 45);
+      ctx.lineTo(45, 37); ctx.lineTo(45, 23); ctx.stroke();
+    }
+    return new CanvasTexture(c);
+  } else if (type === "halo") {
     grad.addColorStop(0, "#ffffffff"); grad.addColorStop(.37, "#ffffff63"); grad.addColorStop(1, "#ffffff00");
   } else {
     grad.addColorStop(0, "#ffffff00"); grad.addColorStop(.78, "#ffffff15");
@@ -119,6 +128,9 @@ export function createArmy() {
   }
   const [halo, selection, portal] = maps.map((map, i) => batch(new PlaneGeometry().rotateX(-Math.PI / 2),
     new MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: AdditiveBlending }), i ? 16 : 256));
+  const pad = decal("berth");
+  const parking = batch(new PlaneGeometry().rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ map: pad, transparent: true, depthWrite: false }), 256);
   const spark = batch(new OctahedronGeometry(.5), basic, 384);
   const beam = batch(new CylinderGeometry(.5, .5, 1, 6), emissive, 64);
   const smoke = batch(new OctahedronGeometry(.5), new MeshLambertMaterial({ flatShading: true }), 96);
@@ -139,23 +151,22 @@ export function createArmy() {
     const deploying = state === "deploying", running = state === "running", error = state === "error";
     const blend = 1 - Math.exp(-dt * 4.5);
     a.size += (a.goal - a.size) * blend;
-    const orbit = slot.angle + t * slot.spin;
+    const patrol = slot.spin ? berth(slot.turn + t * slot.spin, slot.distance) : null;
     const bob = Math.sin(t * (stopped ? .31 : 1.79) + p);
-    const radius = slot.distance + (running ? .29 * Math.sin(t * .69 + p) : stopped ? .19 * bob : 0);
     const ease = a.age <= dt ? 1 : blend;
-    a.x += (port.x + Math.sin(orbit) * radius - a.x) * ease;
-    a.z += (port.z + Math.cos(orbit) * radius - a.z) * ease;
-    const heading = selected ? yaw + .57 : orbit + (running ? Math.sign(slot.spin) * Math.PI / 2 : stopped ? p + .18 * bob : 0);
+    a.x += (port.x + (patrol ?? slot).x - a.x) * ease;
+    a.z += (port.z + (patrol ?? slot).z - a.z) * ease;
+    const heading = selected ? yaw + .57 : patrol?.angle ?? (slot.x < 0 ? .36 : -.36);
     const diff = heading - a.angle;
     a.angle += Math.atan2(Math.sin(diff), Math.cos(diff)) * ease;
     const arrival = clamp(a.age / .48, 0, 1), departure = a.death;
     const warp = departure || 1 - arrival;
-    const x = a.x, z = a.z, s = a.size * (1 - warp ** 2) * (selected ? .97 : .84);
-    const y = running ? .19 + bob * .14 : stopped ? -.12 + bob * .18 : .04 + bob * .048;
+    const x = a.x, z = a.z, s = a.size * (1 - warp ** 2) * (selected ? 1 : .94);
+    const y = patrol ? 1.48 + bob * .2 : running ? .32 + bob * .08 : .15 + bob * .024;
     const height = m.height * s;
     a.center = y + height * .48; a.altitude = y + height;
-    const tilt = stopped ? .38 * Math.sin(t * .2 + p) : running ? .19 * Math.sign(slot.spin) + .092 * bob : .023 * bob;
-    const pitch = stopped ? .31 * Math.cos(t * .22 + p) : running ? .064 * bob : 0;
+    const tilt = patrol ? .13 + .092 * bob : .018 * bob;
+    const pitch = patrol ? .064 * bob : 0;
     const flicker = .76 + .21 * Math.sin(29 * t + p) + .08 * Math.sin(63 * t);
     const pulse = .57 + .42 * Math.sin(6 * t + p);
     const brightness = deploying ? flicker : asleep ? .67 : 1;
@@ -168,6 +179,7 @@ export function createArmy() {
       const power = asleep ? .16 + .1 * bob : deploying ? 3.8 * flicker : error ? 6 * pulse : 3.6;
       m.glow.add(tone.setRGB(power, Number(error), 0), x, y, z, s, s, depth, pitch, a.angle, tilt);
     }
+    if (!patrol) parking.add(white, x, .055, z, s * 2.8);
     if (selected || hover) selection.add(selected ? drive : white, x, y - .02, z, s * (3.31 + bob * .09));
     if (warp > 0) {
       const flash = Math.sin(warp * Math.PI);
@@ -176,16 +188,7 @@ export function createArmy() {
       halo.add(tone.copy(drive).multiplyScalar(flash * 4), x, a.center, z, a.size * 3, 1, flash * 12, 0, a.angle);
       spark.add(white, x, a.center, z, s * .66 * flash, s * .66 * flash, flash * 7, 0, a.angle);
     }
-    if (stopped) return;
-    if (asleep) {
-      const start = 3.26 * port.scale, end = radius - s * .53;
-      if (port.key && end > start) {
-        const d = (start + end) / 2;
-        beam.add(drive, port.x + Math.sin(orbit) * d, .19, port.z + Math.cos(orbit) * d,
-          .086, end - start, .086, Math.PI / 2, orbit);
-      }
-      return;
-    }
+    if (stopped || asleep) return;
     if (running) {
       const rear = s * 1.34;
       const dx = Math.sin(a.angle), dz = Math.cos(a.angle);
@@ -232,6 +235,7 @@ export function createArmy() {
       for (const b of batches) b.dispose();
       for (const mat of materials) mat.dispose();
       for (const tex of maps) tex.dispose();
+      pad.dispose();
     },
   };
 }

@@ -1,6 +1,5 @@
-import type { ProviderId, Unit } from "../types";
+import type { Unit } from "../types";
 
-import { colors } from "./brand";
 export { colors } from "./brand";
 export const tau = Math.PI * 2;
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
@@ -14,59 +13,91 @@ export function random(seed: number) {
 }
 export function tier(u: Unit) {
   const score = Math.max(u.vcpu || 0, (u.memGb || 0) / 2) || 4;
-  return score <= 1 ? .7 : score <= 2 ? .9 : score <= 4 ? 1.15 : score <= 8 ? 1.5 : score <= 16 ? 2 : 2.6;
+  return score <= 1 ? 1 : score <= 2 ? 1.14 : score <= 4 ? 1.31 : score <= 8 ? 1.5 : score <= 16 ? 1.75 : 2;
 }
 
 export interface Point { x: number; z: number }
-export interface Slot extends Point { angle: number; distance: number; spin: number }
+export interface Slot extends Point { turn: number; distance: number; spin: number }
 export interface Base extends Point {
   key: string;
   color: string;
   radius: number;
+  halfWidth: number;
   members: Unit[];
   scale: number;
-  modules: number;
   slots: Map<string, Slot>;
 }
 
-export const ringSpeed = .032;
-function station(key: string, members: Unit[]): Base {
-  const votes = new Map<ProviderId, number>();
-  const slots = new Map<string, Slot>();
-  const modules = Math.min(6, 3 + Math.floor(Math.sqrt(members.length) / 1.8));
-  const scale = 1.04 + .16 * (modules - 3);
-  const lanes: Unit[][] = [[], [], []];
-  for (const u of members) {
-    votes.set(u.provider, (votes.get(u.provider) || 0) + 1);
-    lanes[u.state === "running" ? 1 : u.state === "stopped" ? 2 : 0].push(u);
+export const deckAspect = 1.55;
+export const corner = .48;
+const palette = ["#44dcff", "#ac93ff", "#55ecac", "#ff8b57", "#ff6db1", "#68a4ff", "#f6c951", "#42e4d4"];
+
+export function outline(w: number, h: number, cut: number): [number, number][] {
+  return [[-w + cut, -h], [w - cut, -h], [w, -h + cut], [w, h - cut],
+    [w - cut, h], [-w + cut, h], [-w, h - cut], [-w, -h + cut]];
+}
+const route = outline(deckAspect, 1, corner);
+const edges = route.map(([x, z], i) => {
+  const [a, b] = route[(i + 1) % route.length];
+  return { x, z, dx: a - x, dz: b - z, length: Math.hypot(a - x, b - z) };
+});
+const perimeter = edges.reduce((n, edge) => n + edge.length, 0);
+export function berth(turn: number, distance: number) {
+  let step = (turn % 1) * perimeter;
+  for (const e of edges) {
+    if (step <= e.length) {
+      return { x: (e.x + e.dx * step / e.length) * distance, z: (e.z + e.dz * step / e.length) * distance,
+        angle: Math.atan2(e.dx, e.dz) };
+    }
+    step -= e.length;
   }
-  let radius = 3.35 * scale, layer = 0;
-  for (const [kind, list] of lanes.entries()) {
-    list.sort((a, b) => tier(a) - tier(b) || a.id.localeCompare(b.id));
-    const size = (u: Unit) => tier(u) * 1.03 + .17;
-    for (let i = 0; i < list.length; layer++) {
+  return { x: 0, z: 0, angle: 0 };
+}
+function station(key: string, members: Unit[]): Base {
+  const slots = new Map<string, Slot>();
+  const scale = 1 + .08 * Math.min(3, Math.floor(Math.sqrt(members.length) / 1.8));
+  const parked: Unit[] = [], patrol: Unit[] = [];
+  for (const u of members) {
+    (u.state === "running" && !u.command ? patrol : parked).push(u);
+  }
+  const priority = (u: Unit) => u.state === "stopped" ? 2 : u.state === "sleeping" ? 1 : 0;
+  let radius = 3.32 * scale, patrolEdge = 0;
+  for (const list of [parked, patrol]) {
+    list.sort((a, b) => priority(a) - priority(b) || a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id));
+    const moving = list === patrol;
+    if (moving && list.length) radius += .27;
+    const size = (u: Unit) => tier(u) + .19;
+    for (let i = 0; i < list.length;) {
       const first = i;
       let length = 0, extent = 0;
       while (i < list.length) {
         const r = size(list[i]);
-        if (length + 2 * r > tau * (radius + r)) break;
-        length += 2 * r; extent = r; i++;
+        if (length + 2 * r > perimeter * (radius + Math.max(extent, r))) break;
+        length += 2 * r; extent = Math.max(r, extent); i++;
       }
-      const distance = radius + extent;
-      const gap = (tau - length / distance) / (i - first);
-      const spin = kind === 1 ? (layer % 2 ? -1 : 1) * Math.min(.19, 1.24 / distance) : kind === 0 ? ringSpeed : 0;
-      let angle = hash(key) % 37 + layer * 2.4;
+      if (i < list.length && !moving) {
+        const n = Math.max(1, Math.min(Math.floor((list.length - first) * .48), Math.floor((i - first) * .86)));
+        while (i > first + n) length -= 2 * size(list[--i]);
+      }
+      const outerPatrol = moving && i === list.length;
+      const distance = outerPatrol ? Math.max(radius + 1, length / perimeter, 5.7 * scale) : radius + extent;
+      const gap = (1 - length / (perimeter * distance)) / (i - first);
+      const spin = moving ? 1.55 / (perimeter * distance) : 0;
+      let turn = gap / 2;
       for (let j = first; j < i; j++) {
-        const ship = list[j], arc = size(ship) / distance;
-        angle += arc;
-        slots.set(ship.id, { x: Math.sin(angle) * distance, z: Math.cos(angle) * distance, distance, angle, spin });
-        angle += arc + gap;
+        const ship = list[j], arc = size(ship) / (distance * perimeter);
+        turn += arc;
+        const { x, z } = berth(turn, distance);
+        slots.set(ship.id, { x, z, distance, turn, spin });
+        turn += arc + gap;
       }
-      radius = distance + extent;
+      if (outerPatrol) patrolEdge = distance;
+      else radius = distance + extent;
     }
   }
-  const dominant = [...votes].sort(([a, n], [b, m]) => m - n || a.localeCompare(b))[0][0];
-  return { key, x: 0, z: 0, radius, scale, modules, color: colors[dominant], slots, members };
+  radius = Math.max(7, Math.ceil(Math.max(radius + .82, patrolEdge)));
+  return { key, x: 0, z: 0, radius, halfWidth: radius * deckAspect, scale,
+    color: key ? palette[hash(key) % palette.length] : "#ff9b44", slots, members };
 }
 
 export function layout(units: Unit[]) {
@@ -78,6 +109,12 @@ export function layout(units: Unit[]) {
   }
   const bases = [...groups].sort(([a], [b]) => !a ? 1 : !b ? -1 : a.localeCompare(b))
     .map(([key, members]) => station(key, members));
+  const taken = new Set<string>();
+  for (const base of bases) {
+    if (taken.size === palette.length) taken.clear();
+    while (taken.has(base.color)) base.color = palette[(palette.indexOf(base.color) + 1) % palette.length];
+    taken.add(base.color);
+  }
   const n = bases.length;
   const rows = Math.max(1, Math.round(Math.sqrt(n)));
   const spans: Base[][] = [];
@@ -88,15 +125,15 @@ export function layout(units: Unit[]) {
     spans.push(span);
     start = end;
     const h = Math.max(0, ...span.map(b => b.radius));
-    let x = -span.reduce((sum, b) => sum + b.radius + 1.25, 0);
+    let x = -span.reduce((sum, b) => sum + b.halfWidth + 3.25, 0);
     for (const b of span) {
-      b.x = x + b.radius + 1.25 + (rows > 1 ? (row % 2 ? 1 : -1) * h * .25 : 0);
-      b.z = z + h + (n === 1 ? 0 : Math.sin(hash(b.key) * 7) * 2.4);
-      x += b.radius * 2 + 2.5;
+      b.x = x + b.halfWidth + 3.25 + (rows > 1 ? (row % 2 ? 1 : -1) * h * .32 : 0);
+      b.z = z + h + (n === 1 ? 0 : Math.sin(hash(b.key) * 7) * .87);
+      x += b.halfWidth * 2 + 6.5;
     }
-    z += h * 2 + 3.2;
+    z += h * 2 + 6;
   }
-  for (const b of bases) b.z -= (z - 3.2) / 2;
+  for (const b of bases) b.z -= (z - 6) / 2;
   const roads: [Base, Base][] = [];
   spans.forEach((span, r) => span.forEach((b, i) => {
     if (i) roads.push([span[i - 1], b]);
@@ -105,7 +142,7 @@ export function layout(units: Unit[]) {
       roads.push([above[0], b]);
     }
   }));
-  const width = Math.max(9, ...bases.map(b => Math.abs(b.x) + b.radius));
+  const width = Math.max(9, ...bases.map(b => Math.abs(b.x) + b.halfWidth));
   const depth = Math.max(8, ...bases.map(b => Math.abs(b.z) + b.radius));
   return { bases, width, depth, roads };
 }

@@ -1,8 +1,9 @@
 import { logoSvg } from "./logo";
-import { BY_ID } from "./providers";
-import type { Unit } from "./types";
+import { BY_ID, PROVIDERS } from "./providers";
+import type { Unit, UnitState } from "./types";
+import { portrait } from "./ui/portrait";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
 export function uptime(iso?: string): string {
   if (!iso) return "—";
@@ -12,30 +13,57 @@ export function uptime(iso?: string): string {
   return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
 }
 
-export function renderPanel(el: HTMLElement, u: Unit | null, onClose: () => void, onFocus: (id: string) => void) {
-  if (!u) { el.hidden = true; return; }
+const states: UnitState[] = ["running", "deploying", "sleeping", "error", "stopping", "stopped"];
+
+export function renderSummary(el: HTMLElement, units: Unit[]) {
+  el.className = "bay summary";
+  const counts = states.map(state => ({ state, n: units.filter(u => u.state === state).length }));
+  const providers = PROVIDERS.map(p => ({ p, n: units.filter(u => u.provider === p.id).length })).filter(({ n }) => n);
+  el.innerHTML = `<div class="rollup">
+    <h2><i></i>Fleet status <span>${units.length} units</span></h2>
+    <div class="meter">${counts.map(({ state, n }) => `<i class="${state}" style="flex:${n}"></i>`).join("")}</div>
+    <div class="states">${counts.map(({ state, n }) => `<div class="${state}"><i></i>${state}<b>${n}</b></div>`).join("")}</div>
+  </div>
+  <div class="manifest">
+    <h2><i></i>Providers <span>${providers.length} in view</span></h2>
+    <div>${providers.map(({ p, n }) => `<div title="${p.name}">${logoSvg(p.id, 17)}<span>${p.name}</span><b>${n}</b></div>`).join("")}</div>
+  </div>`;
+}
+
+function details(u: Unit, size: string) {
+  const dialog = document.createElement("dialog");
+  const facts = {
+    Provider: BY_ID[u.provider].name, ID: u.providerId, State: u.rawState || u.state, Size: size,
+    Uptime: uptime(u.createdAt), Region: u.region ?? "—", Command: u.command ?? "Not exposed by provider",
+    Project: u.project || "Unassigned", Source: u.projectSource ?? "—",
+  };
+  const list = (entries: Record<string, string>) => `<dl>${Object.entries(entries)
+    .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+  dialog.innerHTML = `<form method="dialog"><button aria-label="Close details">×</button></form>
+    <h2>${esc(u.name)}</h2>${list(facts)}${u.metadata && Object.keys(u.metadata).length ? `<h2>Metadata</h2>${list(u.metadata)}` : ""}`;
+  document.body.append(dialog); dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+}
+
+export function renderPanel(el: HTMLElement, u: Unit, onClose: () => void, onFocus: (id: string) => void) {
   const p = BY_ID[u.provider];
-  const meta = Object.entries(u.metadata ?? {});
-  const size = u.vcpu || u.memGb ? `${u.vcpu ?? "?"} vCPU · ${u.memGb ?? "?"} GB RAM${u.diskGb ? ` · ${u.diskGb} GB disk` : ""}` : "unknown";
-  const pct = Math.min(100, ((u.vcpu ?? 2) / 32) * 100);
-  el.hidden = false;
+  const size = u.vcpu || u.memGb ? `${u.vcpu ?? "?"} vCPU · ${u.memGb ?? "?"} GB RAM` : "Unknown";
+  const fact = (label: string, value: string) => `<div><dt>${label}</dt><dd title="${esc(value)}">${esc(value)}</dd></div>`;
+  el.className = "bay selected";
   el.style.setProperty("--c", p.color);
-  el.innerHTML = `
-    <div class="ph"><div class="portrait">${logoSvg(p.id, 30)}</div>
-      <div><h3>${esc(u.name)}</h3><div class="sub">${esc(p.name)} ${esc(p.unitName)} · <span class="badge ${u.state}">${u.state}</span></div></div>
-      <button class="close" id="pn-close" title="Deselect (Esc)">✕</button></div>
-    <dl class="kv">
-      <dt>Provider</dt><dd>${esc(p.name)}</dd>
-      <dt>ID</dt><dd><code>${esc(u.providerId)}</code></dd>
-      <dt>Size</dt><dd>${esc(size)}<div class="bar"><b style="width:${pct}%"></b></div></dd>
-      <dt>State</dt><dd>${u.state}${u.rawState && u.rawState !== u.state ? ` <span class="sub">(${esc(u.rawState)})</span>` : ""}</dd>
-      <dt>Uptime</dt><dd>${uptime(u.createdAt)}</dd>
-      <dt>Region</dt><dd>${esc(u.region ?? "—")}</dd>
-      <dt>Command</dt><dd>${u.command ? `<code>${esc(u.command)}</code>` : '<span class="sub">not exposed by provider</span>'}</dd>
-      <dt>Base</dt><dd>${u.project ? `${esc(u.project)} <span class="sub">(${esc(u.projectSource ?? "")})</span>` : '<span class="sub">Unassigned debris field</span>'}</dd>
-    </dl>
-    ${meta.length ? `<h4>Metadata</h4><dl class="kv">${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
-    <div class="actions"><button id="pn-focus">🎯 Focus</button></div>`;
+  el.innerHTML = `<div class="portrait"><img src="${portrait(u.provider)}" alt="${esc(p.unitName)}">
+      <span>${logoSvg(p.id, 15)} ${esc(p.unitName)}</span></div>
+    <div class="unit">
+      <div class="unit-head"><h3 title="${esc(u.name)}">${esc(u.name)}</h3>
+        <span class="badge ${u.state}">${u.state}</span>
+        <button id="pn-close" aria-label="Deselect" title="Deselect (Esc)">×</button></div>
+      <dl>${fact("Provider", p.name)}${fact("Project", u.project?.trim() || "Unassigned")}
+        ${fact("Uptime", uptime(u.createdAt))}${fact("Region", u.region ?? "—")}${fact("Size", size)}</dl>
+      <div class="unit-actions"><button id="pn-focus">Focus <kbd>F</kbd></button>
+        <button id="pn-details">Details</button>
+        <code title="${esc(u.command ?? u.providerId)}">${esc(u.command ? "$ " + u.command : u.providerId)}</code></div>
+    </div>`;
   el.querySelector("#pn-close")!.addEventListener("click", onClose);
   el.querySelector("#pn-focus")!.addEventListener("click", () => onFocus(u.id));
+  el.querySelector("#pn-details")!.addEventListener("click", () => details(u, size + (u.diskGb ? ` · ${u.diskGb} GB disk` : "")));
 }

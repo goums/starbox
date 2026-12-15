@@ -5,7 +5,8 @@ import { finishOAuth } from "./oauth";
 import { PROVIDERS, BY_ID } from "./providers";
 import { DemoFleet } from "./demo";
 import { LiveFleet } from "./fleet";
-import { renderPanel } from "./panel";
+import { renderPanel, renderSummary } from "./panel";
+import { commandCard } from "./ui/commands";
 import { showOnboarding, showLocalProviders } from "./onboarding";
 import { speakFor, muted, setMuted } from "./voice";
 import { detectLocal, fetchLocal, type LocalSnapshot } from "./local";
@@ -54,7 +55,22 @@ function showSubtitle(who: string, text: string, color: string) {
 function select(id: string | null) {
   selectedId = id;
   bf.select(id);
-  renderPanel($("panel"), units.find((u) => u.id === id) ?? null, () => select(null), (i) => bf.focus(i));
+  renderSelection();
+}
+
+const visibleUnits = () => units.filter(u => !hidden.has(u.provider));
+const idle = (u: Unit) => u.state === "sleeping" || (u.state === "running" && !u.command);
+const baseKeys = () => [...new Set(visibleUnits().map(u => u.project?.trim() || "Unassigned"))].sort();
+function renderSelection() {
+  const visible = visibleUnits();
+  const unit = visible.find(u => u.id === selectedId);
+  const count = baseKeys().length;
+  $("base-count").textContent = `${count} ${count === 1 ? "base" : "bases"}`;
+  $<HTMLButtonElement>("btn-focus").disabled = !unit;
+  $<HTMLButtonElement>("btn-base").disabled = !visible.length;
+  $<HTMLButtonElement>("btn-idle").disabled = !visible.some(idle);
+  if (unit) renderPanel($("panel"), unit, () => select(null), bf.focus);
+  else renderSummary($("panel"), visible);
 }
 
 let live: LiveFleet | undefined;
@@ -69,6 +85,7 @@ function applyView() {
   const active = rawUnits.filter((u) => !isStopped(u));
   let shown = active;
   stoppedTotal = stopped.length + extraStopped;
+  const previousNotDrawn = notDrawn;
   notDrawn = 0;
   if (showStopped) {
     const perProvider = new Map<ProviderId, number>();
@@ -82,11 +99,12 @@ function applyView() {
     }
     shown = active.concat(drawn);
     notDrawn = stoppedTotal - drawn.length;
+    if (notDrawn && !previousNotDrawn) toast(`${drawn.length} stopped sandboxes shown · ${notDrawn} more counted but not drawn.`);
   }
   units = shown;
   bf.setUnits(shown);
   if (selectedId && !shown.some((u) => u.id === selectedId)) select(null);
-  else if (selectedId) renderPanel($("panel"), shown.find((u) => u.id === selectedId) ?? null, () => select(null), (i) => bf.focus(i));
+  else renderSelection();
   renderChips();
 }
 
@@ -118,21 +136,29 @@ function renderChips() {
         : `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">error</span>`;
     }
     const nc = !isDemo && local && local.providers.find((x) => x.id === p.id)?.state === "not-configured";
-    return `<div class="chip ${hidden.has(p.id) ? "off" : ""} ${nc ? "nc" : ""}" data-p="${p.id}" style="--c:${p.color}" title="${p.name}: click to show/hide">${logoSvg(p.id, 14)}${p.name} <span class="n">${counts.get(p.id) ?? 0}</span>${badge}</div>`;
+    return `<button class="chip ${hidden.has(p.id) ? "off" : ""} ${nc ? "nc" : ""}" data-p="${p.id}" style="--c:${p.color}"
+      aria-pressed="${!hidden.has(p.id)}" aria-label="${p.name}: ${counts.get(p.id) ?? 0}" title="${p.name}: click to show/hide">
+      ${logoSvg(p.id, 18)}<span class="chip-name">${p.name}</span><span class="n">${counts.get(p.id) ?? 0}</span>${badge}</button>`;
   }).join("") + summary;
   $("chips").querySelectorAll<HTMLElement>(".chip:not(.summary)").forEach((c) => c.addEventListener("click", () => {
     const id = c.dataset.p as ProviderId; hidden.has(id) ? hidden.delete(id) : hidden.add(id);
-    bf.setProviderFilter?.(hidden.size ? new Set(PROVIDERS.map((p) => p.id).filter((i) => !hidden.has(i))) : null); renderChips();
+    bf.setProviderFilter?.(hidden.size ? new Set(PROVIDERS.map((p) => p.id).filter((i) => !hidden.has(i))) : null);
+    if (selectedId && !visibleUnits().some(u => u.id === selectedId)) select(null);
+    else renderSelection();
+    renderChips();
   }));
   renderEmpty(isDemo);
-  const run = units.filter((u) => u.state === "running").length;
-  $("totals").textContent = `${units.length - (showStopped ? units.filter((u) => u.state === "stopped").length : 0)} live · ${run} running`;
+  const shown = visibleUnits();
+  const run = shown.filter((u) => u.state === "running").length;
+  $("totals").innerHTML = `<b>${shown.filter(u => u.state !== "stopped").length}</b> live <b>${run}</b> running`;
   const sb = $("btn-stopped") as HTMLButtonElement;
   const unknown = !!local && !isDemo && local.providers.some((p) => p.configured && !p.stoppedKnown && p.state === "ok");
-  sb.hidden = stoppedTotal === 0 && !unknown;
-  sb.className = showStopped ? "on" : "";
-  sb.textContent = showStopped ? `Hide stopped (${stoppedTotal}${notDrawn ? `, ${notDrawn} not drawn` : ""})` : `+${stoppedTotal}${unknown ? "+" : ""} stopped`;
-  sb.title = showStopped ? `Showing up to ${STOPPED_CAP} newest stopped units per provider${notDrawn ? `; ${notDrawn} more are counted but not drawn to keep the scene smooth` : ""}` : "Stopped and terminated sandboxes are hidden. Click to show them.";
+  sb.disabled = !showStopped && stoppedTotal === 0 && !unknown;
+  sb.setAttribute("aria-pressed", String(showStopped));
+  const stoppedLabel = `${showStopped ? "Hide" : "Show"} stopped (${stoppedTotal}${unknown ? "+" : ""}${notDrawn ? `, ${notDrawn} not drawn` : ""})`;
+  sb.setAttribute("aria-label", stoppedLabel);
+  sb.querySelector("small")!.textContent = stoppedTotal || unknown ? `${showStopped ? "" : "+"}${stoppedTotal}${unknown ? "+" : ""}` : "";
+  sb.title = `${stoppedLabel} (T) · Up to ${STOPPED_CAP} newest stopped units per provider, ${SCENE_CAP} total slots`;
   const m = $("mode"); m.textContent = isDemo ? "DEMO" : local ? "LOCAL" : "LIVE"; m.className = "mode " + (isDemo ? "demo" : local ? "local" : "");
 }
 
@@ -170,6 +196,22 @@ function openProviders(canClose = true) {
   }, canClose);
 }
 
+commandCard(() => select(null));
+let lastBase = "";
+$("btn-focus").onclick = () => { if (selectedId) bf.focus(selectedId); };
+$("btn-home").onclick = () => bf.focus("");
+$("btn-base").onclick = () => {
+  const bases = baseKeys();
+  if (!bases.length) return;
+  lastBase = bases[(bases.indexOf(lastBase) + 1) % bases.length];
+  select(null); bf.focus(lastBase);
+};
+$("btn-idle").onclick = () => {
+  const list = visibleUnits().filter(idle);
+  if (!list.length) return;
+  const next = list[(list.findIndex(u => u.id === selectedId) + 1) % list.length];
+  select(next.id); bf.focus(next.id);
+};
 $("btn-keys").addEventListener("click", () => openProviders(true));
 $("btn-refresh").addEventListener("click", () => {
   if (demo) setUnits(demo.tick());
@@ -181,9 +223,13 @@ $("btn-stopped").addEventListener("click", () => {
   if (local && !demo) void fetchLocal(false, showStopped).then((snap) => { local = snap; setUnits(snap.units, snapshotExtra(snap)); }).catch(() => applyView());
   else applyView();
 });
-$("btn-mute").addEventListener("click", () => { setMuted(!muted); $("btn-mute").textContent = muted ? "🔇" : "🔊"; });
-$("btn-mute").textContent = muted ? "🔇" : "🔊";
-addEventListener("keydown", (e) => { if (e.key === "Escape") select(null); if (e.key === "r" && !(e.target instanceof HTMLInputElement)) $("btn-refresh").click(); });
+function renderMute() {
+  const button = $("btn-mute");
+  button.setAttribute("aria-pressed", String(muted));
+  button.title = `${muted ? "Unmute" : "Mute"} voices (M)`;
+}
+$("btn-mute").addEventListener("click", () => { setMuted(!muted); renderMute(); });
+renderMute();
 
 (async () => {
   try {

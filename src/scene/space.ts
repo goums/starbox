@@ -110,12 +110,12 @@ export function backdrop(renderer: WebGLRenderer) {
         color += vec3(1.,.56,.26) * (.19*exp(-r*21.) + 1.5*exp(-r*93.) + 5.*(1.-smoothstep(.006,.01,r)));
         color += vec3(.78,.42,.22) * exp(-abs(s.y)*530. - abs(s.x)*15.);
         color += vec3(.14,.085,.037) * exp(-abs(r-.061)*940.);
-        gl_FragColor = vec4(color,1.);
+        gl_FragColor = vec4(color * .64,1.);
       }`,
   }));
   sky.frustumCulled = false; sky.renderOrder = -100; group.add(sky);
   const rng = random(86428);
-  const stars = [4400, 1350, 260].map((count, i) => {
+  const stars = [2700, 880, 120].map((count, i) => {
     const coords = new Float32Array(count * 3);
     for (let j = 0; j < coords.length; j++) coords[j] = rng();
     const geometry = new BufferGeometry();
@@ -167,7 +167,7 @@ export function backdrop(renderer: WebGLRenderer) {
 }
 
 export function sector(map: Layout, previous: Layout) {
-  const group = new Group(), ports = stations(map.bases), time = { value: 0 };
+  const group = new Group(), ports = stations(map), time = { value: 0 };
   const old = new Map(previous.bases.map(b => [b.key, b]));
   const shifts = map.bases.flatMap(b => {
     const start = old.get(b.key);
@@ -175,55 +175,7 @@ export function sector(map: Layout, previous: Layout) {
   });
   let progress = 0;
   const rng = random(2271), size = Math.max(map.width, map.depth);
-  const grid = new Mesh(new PlaneGeometry((size + 12) * 2, (size + 12) * 2).rotateX(-Math.PI / 2), new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending,
-    vertexShader: `
-      varying vec2 coord, edge;
-      void main() {
-        coord = position.xz / 4.; edge = uv*2.-1.;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
-      }`,
-    fragmentShader: `
-      varying vec2 coord, edge;
-      void main(){
-        vec2 a = abs(fract(coord - .5)-.5) / fwidth(coord);
-        float grid = 1.-smoothstep(.0, .91, min(a.x,a.y));
-        float crosshair = 1.-smoothstep(1.,3.,max(a.x,a.y));
-        float fade = 1.-smoothstep(.51,1.12,length(edge));
-        gl_FragColor = vec4(.11,.61,1., fade*(.019*grid + .031*crosshair));
-      }`,
-  }));
-  grid.position.y = -1.65; grid.renderOrder = -20;
-  const beam = new InstancedMesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new ShaderMaterial({
-    uniforms: { time }, depthWrite: false, transparent: true, blending: AdditiveBlending,
-    vertexShader: `
-      varying vec2 coord;
-      void main(){
-        coord = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
-      }`,
-    fragmentShader: `
-      varying vec2 coord;
-      uniform float time;
-      void main(){
-        float d = abs(coord.y-.5);
-        float pulse = exp(-abs(coord.x - fract(.16*time)) * 39.);
-        float line = exp(-d*24.) + .14*exp(-d*6.);
-        gl_FragColor = vec4(.17,.65,1.,line*(.21+2.17*pulse));
-      }`,
-  }), map.roads.length);
   const pose = new Object3D();
-  function lanes() {
-    for (let i = 0; i < map.roads.length; i++) {
-      const [a, b] = map.roads[i];
-      pose.position.set((a.x + b.x) / 2, -.6, (a.z + b.z) / 2);
-      pose.rotation.set(0, -Math.atan2(b.z - a.z, b.x - a.x), 0);
-      pose.scale.set(Math.hypot(b.x - a.x, b.z - a.z), 1, 1.6);
-      pose.updateMatrix(); beam.setMatrixAt(i, pose.matrix);
-    }
-    beam.instanceMatrix.needsUpdate = true;
-  }
-  lanes();
   const rock = new IcosahedronGeometry(1, 0);
   const field = new InstancedMesh(rock, new MeshLambertMaterial({ flatShading: true }), 188);
   const tone = new Color();
@@ -258,7 +210,7 @@ export function sector(map: Layout, previous: Layout) {
       varying float alpha;
       void main(){ gl_FragColor = vec4(.43,.93,1.,alpha * max(0.,1.-length(gl_PointCoord-.5)*2.)); }`,
   }));
-  group.add(grid, ports.group, beam, field, dust);
+  group.add(ports.group, field, dust);
   return {
     group,
     update(t: number, dt: number) {
@@ -270,7 +222,6 @@ export function sector(map: Layout, previous: Layout) {
           b.x = start.x + (x - start.x) * k;
           b.z = start.z + (z - start.z) * k;
         }
-        lanes();
       }
       time.value = t; ports.update(t, moving);
       for (let i = 0; i < rocks.length; i++) {
@@ -283,8 +234,8 @@ export function sector(map: Layout, previous: Layout) {
       field.instanceMatrix.needsUpdate = true;
     },
     dispose() {
-      ports.dispose(); beam.dispose(); field.dispose();
-      for (const mesh of [grid, beam, field, dust]) { mesh.geometry.dispose(); mesh.material.dispose(); }
+      ports.dispose(); field.dispose();
+      for (const mesh of [field, dust]) { mesh.geometry.dispose(); mesh.material.dispose(); }
     },
   };
 }

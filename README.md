@@ -1,6 +1,6 @@
 # ⚔️ Simbox
 
-Every sandbox/VM you have running, across 13 sandbox providers, as units as ships in a 3D real-time-strategy space scene: a station per project, a ship per sandbox, a debris field for the unassigned.
+Every sandbox/VM you have running, across 13 sandbox providers, as ships in a 3D real-time-strategy space scene inspired by classic space-platform maps: each project is a command station on a metal deck platform, platforms are joined by bridges, every sandbox is a ship parked or flying around its base, and unassigned sandboxes sit on a damaged salvage platform. A fixed-angle RTS camera and a bottom console (sector map, selection portrait and info, command card) round it out. All art is original.
 
 ![Simbox space fleet](docs/overview.jpg)
 
@@ -59,7 +59,7 @@ npx github:goums/simbox --host 0.0.0.0 --allow-host my-preview.example.com
 ## What you get
 
 - One unit model per provider (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…), scaled by vCPU/RAM.
-- Click a unit: a voice line (Web Speech API, per-provider pitch/rate, state-aware lines) and a panel with provider, id, size, state, uptime, region, metadata.
+- Click a unit: a voice line (Web Speech API, per-provider pitch/rate, state-aware lines) and the console shows its portrait, provider, id, size, state, uptime, region and metadata. Hotkeys: F focus, N next base, I cycle idle units, H reset camera, R refresh, T stopped toggle, K providers, M mute, ? help; WASD/drag pan, wheel zoom, Q/E rotate.
 - Bubbles for sleeping / deploying / running (and the current command when a provider exposes it; none of the 13 list APIs do today).
 - Units grouped into **bases** by project (label, metadata, repo or shared name prefix); the rest gather in the Unassigned debris field.
 - Polling refresh; units spawn and despawn with animations. Demo mode (button in the UI, or `?demo=1`) works without any key.
