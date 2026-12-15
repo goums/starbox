@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sandbox RTS — scene lab</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin:0; background:#263823; font:13px/1.4 system-ui,sans-serif; color:#ffeabd }
+    #world { position:fixed; inset:0 }
+    nav { position:fixed; top:12px; left:12px; display:flex; flex-wrap:wrap; gap:5px; align-items:center; padding:6px; background:#1d1928ed; border:1px solid #ddac52; border-radius:7px }
+    button { cursor:pointer; background:#3e3545; border:1px solid #967440; color:#fff0ca; border-radius:4px; padding:5px 8px }
+    button:hover { background:#645043 }
+    nav[hidden] { display:none }
+    output { padding:0 6px }
+  </style>
+</head>
+<body>
+  <main id="world"></main>
+  <nav>
+    <button id="home">Overview</button>
+    <button id="focus">Inspect</button>
+    <button id="add">+ Unit</button>
+    <button id="remove">− Unit</button>
+    <button id="flip">Change state</button>
+    <button id="move">Reassign</button>
+    <output></output>
+  </nav>
+  <script type="module" src="/src/scene/dev.ts"></script>
+</body>
+</html>

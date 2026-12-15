@@ -1,0 +1,137 @@
+import "./style.css";
+import * as store from "./store";
+import { finishOAuth } from "./oauth";
+import { PROVIDERS, BY_ID } from "./providers";
+import { DemoFleet } from "./demo";
+import { LiveFleet } from "./fleet";
+import { renderPanel } from "./panel";
+import { showOnboarding } from "./onboarding";
+import { speakFor, muted, setMuted } from "./voice";
+import { createBattlefield } from "./scene/Battlefield";
+import type { ProviderId, Unit } from "./types";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const settings = store.load();
+const params = new URLSearchParams(location.search);
+
+let units: Unit[] = [];
+let selectedId: string | null = null;
+let hidden = new Set<ProviderId>();
+let demo: DemoFleet | undefined;
+let demoTimer: number | undefined;
+
+function toast(msg: string, color = "#e6c36a") {
+  const t = document.createElement("div"); t.className = "toast"; t.style.setProperty("--c", color); t.textContent = msg;
+  $("toasts").appendChild(t); setTimeout(() => t.remove(), 6000);
+}
+
+const bf = createBattlefield({
+  container: $("stage"),
+  onSelect: (u) => select(u?.id ?? null),
+  onUnitClick: (u) => {
+    const p = BY_ID[u.provider];
+    speakFor(u, ({ text }) => showSubtitle(`${p.unitEmoji} ${p.unitName}`, text, p.color));
+  },
+});
+
+let subTimer: number | undefined;
+function showSubtitle(who: string, text: string, color: string) {
+  const el = $("subtitle"); el.hidden = false; el.style.setProperty("--c", color);
+  el.innerHTML = `<small>${who}</small>“${text}”`;
+  clearTimeout(subTimer); subTimer = window.setTimeout(() => (el.hidden = true), 2600);
+}
+
+function select(id: string | null) {
+  selectedId = id;
+  bf.select(id);
+  renderPanel($("panel"), units.find((u) => u.id === id) ?? null, () => select(null), (i) => bf.focus(i));
+}
+
+let live: LiveFleet | undefined;
+function setUnits(next: Unit[]) {
+  units = next;
+  bf.setUnits(next);
+  if (selectedId && !next.some((u) => u.id === selectedId)) select(null);
+  else if (selectedId) renderPanel($("panel"), next.find((u) => u.id === selectedId) ?? null, () => select(null), (i) => bf.focus(i));
+  renderChips();
+}
+
+function renderChips() {
+  const counts = new Map<ProviderId, number>();
+  for (const u of units) counts.set(u.provider, (counts.get(u.provider) ?? 0) + 1);
+  const isDemo = !!demo;
+  const visible = isDemo ? PROVIDERS : PROVIDERS.filter((p) => settings.creds[p.id]);
+  $("chips").innerHTML = visible.map((p) => {
+    const st = isDemo ? undefined : live?.status.get(p.id);
+    const badge = !st ? "" : st.state === "ok" ? `<span class="st ok">live</span>` : st.state === "loading" ? `<span class="st load">…</span>`
+      : st.state === "cors" ? `<span class="st cors" title="${p.corsNote.replace(/"/g, "'")}">needs CORS</span>` : st.state === "auth" ? `<span class="st err">bad key</span>`
+      : `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">error</span>`;
+    return `<div class="chip ${hidden.has(p.id) ? "off" : ""}" data-p="${p.id}" style="--c:${p.color}" title="${p.name}: click to show/hide"><i></i>${p.name} <span class="n">${counts.get(p.id) ?? 0}</span>${badge}</div>`;
+  }).join("");
+  $("chips").querySelectorAll<HTMLElement>(".chip").forEach((c) => c.addEventListener("click", () => {
+    const id = c.dataset.p as ProviderId; hidden.has(id) ? hidden.delete(id) : hidden.add(id);
+    bf.setProviderFilter?.(hidden.size ? new Set(PROVIDERS.map((p) => p.id).filter((i) => !hidden.has(i))) : null); renderChips();
+  }));
+  const run = units.filter((u) => u.state === "running").length;
+  $("totals").textContent = `${units.length} units · ${run} running`;
+  const m = $("mode"); m.textContent = isDemo ? "DEMO" : "LIVE"; m.className = "mode " + (isDemo ? "demo" : "");
+}
+
+function startDemo() {
+  live?.stop(); clearInterval(demoTimer);
+  settings.demo = true;
+  const seed = Number(params.get("seed") ?? 37);
+  demo = new DemoFleet(seed);
+  setUnits(demo.snapshot());
+  if (params.get("still") !== "1") demoTimer = window.setInterval(() => setUnits(demo!.tick()), 3500);
+}
+function startLive() {
+  clearInterval(demoTimer); demo = undefined; settings.demo = false;
+  setUnits([]);
+  live = live ?? new LiveFleet(() => settings, () => { setUnits(live!.all()); });
+  live.start();
+  const failing = [...live.status.values()].length;
+  void failing;
+}
+
+function openProviders(canClose = true) {
+  showOnboarding($("modal-root"), settings, {
+    onDemo: () => startDemo(),
+    onStart: () => startLive(),
+    onClose: () => { if (!settings.demo && !live) startDemo(); },
+    toast,
+  }, canClose);
+}
+
+$("btn-keys").addEventListener("click", () => openProviders(true));
+$("btn-refresh").addEventListener("click", () => { if (demo) setUnits(demo.tick()); else void live?.refresh(); });
+$("btn-mute").addEventListener("click", () => { setMuted(!muted); $("btn-mute").textContent = muted ? "🔇" : "🔊"; });
+$("btn-mute").textContent = muted ? "🔇" : "🔊";
+addEventListener("keydown", (e) => { if (e.key === "Escape") select(null); if (e.key === "r" && !(e.target instanceof HTMLInputElement)) $("btn-refresh").click(); });
+
+(async () => {
+  try {
+    const got = await finishOAuth();
+    if (got) {
+      settings.creds[got.provider] = { token: got.token, via: "oauth" };
+      settings.oauthClients = { ...settings.oauthClients, [got.provider]: got.clientId };
+      store.save(settings);
+      toast(`Signed in to ${BY_ID[got.provider].name}.`, BY_ID[got.provider].color);
+    }
+  } catch (e) { toast(`Sign-in failed: ${(e as Error).message}`, "#ff6a5c"); }
+
+  if (params.get("demo") === "1") startDemo();
+  else if (!store.hasOnboarded()) { openProviders(false); startDemoBackdrop(); }
+  else if (settings.demo) startDemo();
+  else if (Object.keys(settings.creds).length) startLive();
+  else { openProviders(false); startDemoBackdrop(); }
+  (window as any).__rts = { bf, get units() { return units; }, select, settings };
+})();
+
+/** A live-looking demo behind the onboarding modal; doesn't flip the saved mode until the user chooses. */
+function startDemoBackdrop() {
+  demo = new DemoFleet(Number(params.get("seed") ?? 37));
+  setUnits(demo.snapshot());
+  settings.demo = false;
+  $("mode").textContent = "DEMO"; $("mode").className = "mode demo";
+}
