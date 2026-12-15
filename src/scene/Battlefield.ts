@@ -5,10 +5,11 @@ import {
 import type { ProviderId, Unit } from "../types";
 import type { Battlefield, BattlefieldOptions } from "./Battlefield.contract";
 import { actor, type Actor, createArmy } from "./army";
+import { backdrop } from "./backdrop";
 import { createCamera } from "./camera";
 import { createHud } from "./hud";
 import { corner, layout, tier } from "./layout";
-import { backdrop, sector } from "./space";
+import { sector } from "./space";
 import { postfx } from "./postfx";
 
 export type { Battlefield, BattlefieldOptions } from "./Battlefield.contract";
@@ -141,7 +142,7 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
     space!.update(t, dt);
     army.update(actors, dt, t, selected, hover, shown, rig.yaw);
     const distance = rig.update(dt);
-    sky.update(t, rig.x, rig.z, rig.yaw, rig.camera.aspect, effects.level === 3);
+    sky.update(t, rig.x, rig.z, rig.yaw, rig.camera.aspect, effects.level);
     hud.update(map.bases, actors, distance, selected, hover, rig.worldPoint, t);
     const submitting = import.meta.env.DEV ? performance.now() : 0;
     effects.render(dt);
