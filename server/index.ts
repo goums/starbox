@@ -9,22 +9,27 @@ import { inspectAll } from "./inspect";
 
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".map": "application/json", ".woff2": "font/woff2" };
 
-export interface AppOptions { env: Record<string, string | undefined>; staticDir?: string; pollSeconds?: number; fullPollSeconds?: number; version?: string }
+export interface AppOptions { env: Record<string, string | undefined>; staticDir?: string; pollSeconds?: number; fullPollSeconds?: number; version?: string; allowedHosts?: string[] }
 
-/** Local-only HTTP handler: JSON fleet endpoint + static frontend. Sends NO CORS headers; checks Host to stop DNS rebinding. */
+/** Local-first HTTP handler: JSON fleet endpoint + static frontend. Sends NO CORS headers; checks Host to stop DNS rebinding (loopback only unless allowedHosts is set). */
 export function createApp(opts: AppOptions) {
   const fleet = new ServerFleet(opts.env, opts.pollSeconds ?? 15, opts.version ?? "0", opts.fullPollSeconds ?? 300);
   const staticDir = opts.staticDir ? resolve(opts.staticDir) : undefined;
   let port = 0;
+  const extraHosts = new Set((opts.allowedHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean));
+  const hostAllowed = (host: string) => {
+    if (new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]).has(host)) return true;
+    return extraHosts.has(host) || extraHosts.has(host.replace(/:\d+$/, ""));
+  };
   const handler: Parameters<typeof createServer>[1] = async (req, res) => {
     const send = (code: number, body: string | Buffer, type = "text/plain; charset=utf-8") => {
       res.writeHead(code, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" });
       res.end(body);
     };
     const host = (req.headers.host ?? "").toLowerCase();
-    if (!new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]).has(host)) return send(403, "Forbidden host");
+    if (!hostAllowed(host)) return send(403, "Forbidden host");
     const origin = req.headers.origin;
-    if (origin && origin !== `http://${req.headers.host}`) return send(403, "Forbidden origin");
+    if (origin && origin.toLowerCase() !== `http://${host}` && !(extraHosts.size && origin.toLowerCase() === `https://${host}`)) return send(403, "Forbidden origin");
     const url = new URL(req.url ?? "/", `http://${host}`);
     if (url.pathname === "/api/fleet" && req.method === "GET") return send(200, JSON.stringify(fleet.snapshot(url.searchParams.get("stopped") === "1")), "application/json");
     if (url.pathname === "/api/refresh" && req.method === "POST") { await fleet.refresh(url.searchParams.get("full") === "1"); return send(200, JSON.stringify(fleet.snapshot(url.searchParams.get("stopped") === "1")), "application/json"); }
@@ -69,7 +74,7 @@ export async function main(argv = process.argv.slice(2)) {
   const flag = (n: string) => argv.includes(n);
   const val = (n: string) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   if (flag("--help") || flag("-h")) {
-    console.log("simbox: your running sandboxes as a 3D RTS battlefield (local-first)\n\nUsage: simbox [--port N] [--env FILE] [--no-open] [--inspect]\n\n  --inspect   call each configured provider once and print the redacted shape (keys and types, no values) of its first raw list item, then exit\n\nReads API keys from ./.env (see .env.example). Binds 127.0.0.1 only; keys never reach the browser.");
+    console.log("simbox: your running sandboxes as a 3D RTS battlefield (local-first)\n\nUsage: simbox [--port N] [--env FILE] [--no-open] [--inspect] [--allow-host HOST]... [--host ADDR]\n\n  --allow-host HOST  also accept this Host/Origin (repeatable; or SIMBOX_ALLOWED_HOSTS=a,b) so Simbox can sit behind a reverse proxy\n  --host ADDR        bind address (default 127.0.0.1); a non-loopback address needs --allow-host\n  --inspect   call each configured provider once and print the redacted shape (keys and types, no values) of its first raw list item, then exit\n\nReads API keys from ./.env (see .env.example). Binds 127.0.0.1 unless --host and --allow-host are both given; keys never reach the browser.");
     return;
   }
   const envPath = resolve(val("--env") ?? ".env");
@@ -79,11 +84,16 @@ export async function main(argv = process.argv.slice(2)) {
   const pkg = JSON.parse(await readFile(join(here, "..", "package.json"), "utf8").catch(() => "{}")) as { version?: string };
   const pollSeconds = Math.max(5, Number(env.SIMBOX_POLL_SECONDS) || 15);
   const fullPollSeconds = Math.max(30, Number(env.SIMBOX_FULL_POLL_SECONDS) || 300);
-  const app = createApp({ env, staticDir: join(here, "..", "dist"), pollSeconds, fullPollSeconds, version: pkg.version ?? "0" });
+  const allowedHosts = [...argv.flatMap((a, i) => (a === "--allow-host" && argv[i + 1] ? [argv[i + 1]] : [])), ...(env.SIMBOX_ALLOWED_HOSTS ?? "").split(",")].map((h) => h.trim().toLowerCase()).filter(Boolean);
+  const bindHost = val("--host") ?? env.SIMBOX_HOST ?? "127.0.0.1";
+  const loopback = bindHost === "127.0.0.1" || bindHost === "localhost" || bindHost === "::1";
+  if (!loopback && !allowedHosts.length) { console.error(`simbox: --host ${bindHost} exposes the server beyond this machine, so it also needs --allow-host <public hostname> (or SIMBOX_ALLOWED_HOSTS). Refusing to start.`); process.exit(1); }
+  const app = createApp({ env, staticDir: join(here, "..", "dist"), pollSeconds, fullPollSeconds, version: pkg.version ?? "0", allowedHosts });
   const explicit = val("--port") ?? env.SIMBOX_PORT;
-  const port = await app.listen(explicit ? Number(explicit) : 1420, !!explicit);
+  const port = await app.listen(explicit ? Number(explicit) : 1420, !!explicit, bindHost);
   const configured = app.fleet.configuredIds();
-  console.log(`\n  ⚔️  Simbox running at http://127.0.0.1:${port}  (local only, keys stay on this machine)`);
+  console.log(`\n  ⚔️  Simbox running at http://127.0.0.1:${port}  (${loopback ? "local only" : `bound to ${bindHost}, accepting Host ${allowedHosts.join(", ")}`}, keys stay on this machine)`);
+  if (!loopback) console.log("  WARNING: no login screen. Anyone who can reach this address sees your fleet (not your keys). Keep the proxy private.");
   console.log(fileEnv ? `  Keys from ${envPath}` : `  No .env found at ${envPath}: copy .env.example to .env and add keys (demo mode still works in the UI).`);
   console.log(`  Providers configured: ${configured.length ? configured.join(", ") : "none"}\n`);
   if (!flag("--no-open") && env.SIMBOX_OPEN !== "0") openBrowser(`http://127.0.0.1:${port}`);

@@ -43,6 +43,19 @@ Options: `--port N` (or `SIMBOX_PORT`, default 1420, falls back to the next free
 - No telemetry, no third-party proxy. Use least-privilege/read-only keys where the provider offers them (Simbox only lists sandboxes). Keep `.env` out of git (it is in `.gitignore`).
 - The hosted GitHub Pages build is frontend-only: keys typed there live in your browser's `localStorage` and go only to the provider. Most provider APIs send no CORS headers, so only briq and lizard work from Pages; see [`PROVIDERS.md`](PROVIDERS.md).
 
+## Running behind a proxy
+
+By default the server only answers `127.0.0.1`/`localhost` and refuses any other `Host` or `Origin`. To put it behind a reverse proxy or a preview URL, opt in explicitly:
+
+```bash
+npx github:goums/simbox --host 0.0.0.0 --allow-host my-preview.example.com
+# or: SIMBOX_ALLOWED_HOSTS=my-preview.example.com,other.example.com SIMBOX_HOST=0.0.0.0 npx github:goums/simbox
+```
+
+- `--allow-host <host>` (repeatable) or `SIMBOX_ALLOWED_HOSTS` (comma-separated) adds exact hostnames (with or without `:port`) to the Host/Origin allowlist; `https://<host>` origins are then accepted too. Loopback keeps working.
+- `--host <addr>` (or `SIMBOX_HOST`) changes the bind address. A non-loopback address is refused unless at least one allowed host is set.
+- There is **no login screen**: anyone who can reach the proxied URL sees your fleet (names, states, regions; never your keys). Keep the proxy private (SSO/IP allowlist) and use read-only keys.
+
 ## What you get
 
 - One unit model per provider (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…), scaled by vCPU/RAM.

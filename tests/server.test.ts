@@ -85,3 +85,21 @@ test("a provider without a server-side filter is listed once per cycle and stopp
   const body = JSON.parse((await get("/api/fleet")).body);
   assert.equal(body.providers.find((p: any) => p.id === "briq").stopped, 0);
 });
+
+test("--allow-host extends the Host/Origin allowlist; default stays strict", async () => {
+  const proxied = createApp({ env: {}, staticDir: dir, pollSeconds: 60, allowedHosts: ["Preview.Example.com"] });
+  const p = await proxied.listen(0, true);
+  after(() => proxied.close());
+  const hit = (headers: Record<string, string>, method = "GET") => new Promise<number>((ok, fail) => {
+    const r = request({ host: "127.0.0.1", port: p, path: "/api/fleet", method, headers }, (res) => { res.resume(); res.on("end", () => ok(res.statusCode!)); });
+    r.on("error", fail); r.end();
+  });
+  assert.equal(await hit({ host: "preview.example.com" }), 200);
+  assert.equal(await hit({ host: "preview.example.com:443" }), 200);
+  assert.equal(await hit({ host: "preview.example.com", origin: "https://preview.example.com" }), 200);
+  assert.equal(await hit({ host: "preview.example.com", origin: "https://evil.example" }), 403);
+  assert.equal(await hit({ host: "evil.example" }), 403);
+  assert.equal(await hit({ host: `127.0.0.1:${p}` }), 200);
+  assert.equal((await get("/api/fleet", { host: "preview.example.com" })).status, 403);
+  assert.equal((await get("/api/refresh", { origin: `https://127.0.0.1:${port}` }, "POST")).status, 403);
+});
