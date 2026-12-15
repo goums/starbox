@@ -1,3 +1,4 @@
+import { logoSvg } from "./logo";
 import { PROVIDERS } from "./providers";
 import { startOAuth } from "./oauth";
 import * as store from "./store";
@@ -17,8 +18,8 @@ export function showOnboarding(root: HTMLElement, settings: Settings, hooks: Onb
     const nKeys = Object.keys(settings.creds).length;
     root.innerHTML = `
     <div class="overlay"><div class="modal" role="dialog" aria-label="Providers and keys">
-      <h1>⚔️ SANDBOX RTS</h1>
-      <p class="lead">Every sandbox you run, as an army on a battlefield. Pick your providers, or just watch a demo war.</p>
+      <h1>✦ SANDBOX RTS</h1>
+      <p class="lead">Every sandbox you run, as a fleet in orbit. Pick your providers, or just watch a demo fleet.</p>
       <div class="localbox"><div><b>Want all 13 providers?</b> Run Simbox locally: it reads keys from a <code>.env</code> file, calls every provider from your machine (no CORS limits) and the keys never reach the browser.
         <div class="cmd"><code id="ob-cmd">${LOCAL_CMD}</code><button id="ob-copy">Copy</button></div></div></div>
       <div class="disclaimer" id="disclaimer">
@@ -30,7 +31,7 @@ export function showOnboarding(root: HTMLElement, settings: Settings, hooks: Onb
       </div>
       <div class="actions">
         <button class="primary" id="ob-demo">▶ Enter demo mode</button>
-        <button class="primary" id="ob-start" ${nKeys ? "" : "disabled style='opacity:.5'"}>⚔ Connect ${nKeys || "no"} provider${nKeys === 1 ? "" : "s"}</button>
+        <button class="primary" id="ob-start" ${nKeys ? "" : "disabled style='opacity:.5'"}>✦ Connect ${nKeys || "no"} provider${nKeys === 1 ? "" : "s"}</button>
         <button class="danger" id="ob-forget">🗑 Forget all keys</button>
         ${canClose ? '<button id="ob-close">Close</button>' : ""}
         <span class="fine">${nKeys} key${nKeys === 1 ? "" : "s"} saved in this browser</span>
@@ -38,7 +39,7 @@ export function showOnboarding(root: HTMLElement, settings: Settings, hooks: Onb
       <div class="grid">${PROVIDERS.map((p) => {
         const saved = settings.creds[p.id];
         return `<div class="card ${saved ? "saved" : ""}" style="--c:${p.color}" data-p="${p.id}">
-          <header><span style="font-size:20px">${p.unitEmoji}</span><b>${esc(p.name)}</b><span class="tag">${esc(p.tagline)}</span>
+          <header><span style="font-size:20px">${logoSvg(p.id, 22)}</span><b>${esc(p.name)}</b><span class="tag">${esc(p.tagline)}</span>
             <span class="cors-badge ${p.cors === "ok" ? "ok" : "needs"}" title="${esc(p.corsNote)}">${p.cors === "ok" ? "CORS ✓" : "needs CORS"}</span></header>
           ${p.oauth ? `<button class="oauth-btn" data-oauth="${p.id}">${esc(p.oauth.buttonLabel)}</button>
             <div class="row"><input data-clientid="${p.id}" placeholder="OAuth client_id (if Boat gave you one)" value="${esc(settings.oauthClients?.[p.id] ?? "")}" autocomplete="off" /></div>
@@ -100,13 +101,13 @@ export function showLocalProviders(root: HTMLElement, snap: LocalSnapshot, hooks
     : st.state === "ok" ? `<span class="cors-badge ok">live</span>` : st.state === "loading" ? `<span class="cors-badge needs">…</span>`
     : st.state === "auth" ? `<span class="cors-badge needs" style="background:#6b1f1a;color:#ffb4ac">key rejected</span>` : `<span class="cors-badge needs" style="background:#6b1f1a;color:#ffb4ac">error</span>`;
   root.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Providers">
-    <h1>⚔️ LOCAL SERVER</h1>
+    <h1>✦ LOCAL SERVER</h1>
     <p class="lead">Keys live in the <code>.env</code> file next to where you started Simbox. They are read by the local Node server and never sent to this page.</p>
-    <div class="actions"><button class="primary" id="lp-close">Back to the battlefield</button><button id="lp-demo">▶ Demo mode</button><button id="lp-live">📡 Live fleet</button></div>
+    <div class="actions"><button class="primary" id="lp-close">Back to the fleet</button><button id="lp-demo">▶ Demo mode</button><button id="lp-live">📡 Live fleet</button></div>
     <div class="grid">${PROVIDERS.map((p) => {
       const st = snap.providers.find((x) => x.id === p.id);
       const spec = ENV_SPECS[p.id];
-      return `<div class="card ${st?.configured ? "saved" : ""}" style="--c:${p.color}"><header><span style="font-size:20px">${p.unitEmoji}</span><b>${esc(p.name)}</b>${stateText(st)}</header>
+      return `<div class="card ${st?.configured ? "saved" : ""}" style="--c:${p.color}"><header><span style="font-size:20px">${logoSvg(p.id, 22)}</span><b>${esc(p.name)}</b>${stateText(st)}</header>
         <div class="note">${st?.configured ? `${st.count} sandbox${st.count === 1 ? "" : "es"}${st.message ? " · " + esc(st.message) : ""}` : `Add <code>${esc(spec.key)}=…</code> to .env and restart`}</div>
         <div class="links"><a href="${p.docsUrl}" target="_blank" rel="noopener">API docs</a>${p.keysUrl ? `<a href="${p.keysUrl}" target="_blank" rel="noopener">Get a key</a>` : ""}</div></div>`;
     }).join("")}</div></div></div>`;

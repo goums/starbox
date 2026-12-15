@@ -1,10 +1,7 @@
 import type { ProviderId, Unit } from "../types";
 
-export const colors: Record<ProviderId, string> = {
-  boat: "#1e90ff", munito: "#e0533d", briq: "#ff9f1a", instabox: "#f6d743",
-  luxor: "#d9b44a", agents37: "#4a5568", runcloud: "#7fd6ff", lizard: "#3ddc84",
-  celesto: "#a77bff", superserve: "#ff4fa3", orble: "#19e6d3", depot: "#a1887f", styne: "#ff9eb5",
-};
+import { colors } from "./brand";
+export { colors } from "./brand";
 export const tau = Math.PI * 2;
 export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
 export function hash(key: string) {
@@ -21,38 +18,55 @@ export function tier(u: Unit) {
 }
 
 export interface Point { x: number; z: number }
+export interface Slot extends Point { angle: number; distance: number; spin: number }
 export interface Base extends Point {
   key: string;
   color: string;
   radius: number;
   members: Unit[];
-  slots: Map<string, Point>;
+  scale: number;
+  modules: number;
+  slots: Map<string, Slot>;
 }
 
-function camp(key: string, members: Unit[]): Base {
+export const ringSpeed = .032;
+function station(key: string, members: Unit[]): Base {
   const votes = new Map<ProviderId, number>();
-  const slots = new Map<string, Point>();
-  const bySize = members.slice().sort((a, b) => tier(b) - tier(a) || a.id.localeCompare(b.id));
-  const occupied: (Point & { r: number })[] = [];
-  let radius = 5;
-  for (const u of bySize) {
+  const slots = new Map<string, Slot>();
+  const modules = Math.min(6, 3 + Math.floor(Math.sqrt(members.length) / 1.8));
+  const scale = 1.04 + .16 * (modules - 3);
+  const lanes: Unit[][] = [[], [], []];
+  for (const u of members) {
     votes.set(u.provider, (votes.get(u.provider) || 0) + 1);
-    const r = tier(u) * .87 + .28;
-    const phase = hash(u.id) % 1024 / 1024 * tau;
-    for (let i = 0;; i++) {
-      const a = phase + i * 2.39996;
-      const d = Math.sqrt(6 + i * .38);
-      const x = Math.sin(a) * d, z = Math.cos(a) * d - .25;
-      if (Math.hypot(x, z + 1.25) < 2.45 + r || z < -2.2 && Math.abs(x) < 4 + r) continue;
-      if (occupied.some(o => (o.x - x) ** 2 + (o.z - z) ** 2 < (r + o.r) ** 2)) continue;
-      occupied.push({ x, z, r });
-      slots.set(u.id, { x, z });
-      radius = Math.max(radius, d + r);
-      break;
+    lanes[u.state === "running" ? 1 : u.state === "stopped" ? 2 : 0].push(u);
+  }
+  let radius = 3.35 * scale, layer = 0;
+  for (const [kind, list] of lanes.entries()) {
+    list.sort((a, b) => tier(a) - tier(b) || a.id.localeCompare(b.id));
+    const size = (u: Unit) => tier(u) * 1.03 + .17;
+    for (let i = 0; i < list.length; layer++) {
+      const first = i;
+      let length = 0, extent = 0;
+      while (i < list.length) {
+        const r = size(list[i]);
+        if (length + 2 * r > tau * (radius + r)) break;
+        length += 2 * r; extent = r; i++;
+      }
+      const distance = radius + extent;
+      const gap = (tau - length / distance) / (i - first);
+      const spin = kind === 1 ? (layer % 2 ? -1 : 1) * Math.min(.19, 1.24 / distance) : kind === 0 ? ringSpeed : 0;
+      let angle = hash(key) % 37 + layer * 2.4;
+      for (let j = first; j < i; j++) {
+        const ship = list[j], arc = size(ship) / distance;
+        angle += arc;
+        slots.set(ship.id, { x: Math.sin(angle) * distance, z: Math.cos(angle) * distance, distance, angle, spin });
+        angle += arc + gap;
+      }
+      radius = distance + extent;
     }
   }
   const dominant = [...votes].sort(([a, n], [b, m]) => m - n || a.localeCompare(b))[0][0];
-  return { key, x: 0, z: 0, radius: Math.ceil(radius), color: colors[dominant], slots, members };
+  return { key, x: 0, z: 0, radius, scale, modules, color: colors[dominant], slots, members };
 }
 
 export function layout(units: Unit[]) {
@@ -63,9 +77,9 @@ export function layout(units: Unit[]) {
     groups.get(key)!.push(u);
   }
   const bases = [...groups].sort(([a], [b]) => !a ? 1 : !b ? -1 : a.localeCompare(b))
-    .map(([key, members]) => camp(key, members));
+    .map(([key, members]) => station(key, members));
   const n = bases.length;
-  const rows = Math.max(1, Math.round(Math.sqrt(n / 1.31)));
+  const rows = Math.max(1, Math.round(Math.sqrt(n)));
   const spans: Base[][] = [];
   let start = 0, z = 0;
   for (let row = 0; row < rows; row++) {
@@ -74,11 +88,11 @@ export function layout(units: Unit[]) {
     spans.push(span);
     start = end;
     const h = Math.max(0, ...span.map(b => b.radius));
-    let x = -span.reduce((sum, b) => sum + b.radius + 1.85, 0);
+    let x = -span.reduce((sum, b) => sum + b.radius + 1.25, 0);
     for (const b of span) {
-      b.x = x + b.radius + 1.85 + (rows > 1 ? (row % 2 ? 1 : -1) : 0);
-      b.z = z + h + Math.sin(hash(b.key) * 7) * .9;
-      x += b.radius * 2 + 3.7;
+      b.x = x + b.radius + 1.25 + (rows > 1 ? (row % 2 ? 1 : -1) * h * .25 : 0);
+      b.z = z + h + (n === 1 ? 0 : Math.sin(hash(b.key) * 7) * 2.4);
+      x += b.radius * 2 + 2.5;
     }
     z += h * 2 + 3.2;
   }

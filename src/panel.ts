@@ -1,3 +1,4 @@
+import { logoSvg } from "./logo";
 import { BY_ID } from "./providers";
 import type { Unit } from "./types";
 
@@ -20,7 +21,7 @@ export function renderPanel(el: HTMLElement, u: Unit | null, onClose: () => void
   el.hidden = false;
   el.style.setProperty("--c", p.color);
   el.innerHTML = `
-    <div class="ph"><div class="portrait">${p.unitEmoji}</div>
+    <div class="ph"><div class="portrait">${logoSvg(p.id, 30)}</div>
       <div><h3>${esc(u.name)}</h3><div class="sub">${esc(p.name)} ${esc(p.unitName)} · <span class="badge ${u.state}">${u.state}</span></div></div>
       <button class="close" id="pn-close" title="Deselect (Esc)">✕</button></div>
     <dl class="kv">
@@ -31,7 +32,7 @@ export function renderPanel(el: HTMLElement, u: Unit | null, onClose: () => void
       <dt>Uptime</dt><dd>${uptime(u.createdAt)}</dd>
       <dt>Region</dt><dd>${esc(u.region ?? "—")}</dd>
       <dt>Command</dt><dd>${u.command ? `<code>${esc(u.command)}</code>` : '<span class="sub">not exposed by provider</span>'}</dd>
-      <dt>Base</dt><dd>${u.project ? `${esc(u.project)} <span class="sub">(${esc(u.projectSource ?? "")})</span>` : '<span class="sub">Unassigned camp</span>'}</dd>
+      <dt>Base</dt><dd>${u.project ? `${esc(u.project)} <span class="sub">(${esc(u.projectSource ?? "")})</span>` : '<span class="sub">Unassigned debris field</span>'}</dd>
     </dl>
     ${meta.length ? `<h4>Metadata</h4><dl class="kv">${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""}
     <div class="actions"><button id="pn-focus">🎯 Focus</button></div>`;

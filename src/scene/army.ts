@@ -1,53 +1,52 @@
 import {
   AdditiveBlending, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
   Euler, Group, InstancedMesh, Material, Matrix4, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry,
-  NormalBlending, PlaneGeometry, Quaternion, RingGeometry, Vector3,
+  PlaneGeometry, Quaternion, Vector3,
 } from "three";
 import type { ProviderId, Unit } from "../types";
-import { clamp, hash, type Point, random, tau, tier } from "./layout";
+import { type Base, clamp, colors, hash, random, type Slot, tau, tier } from "./layout";
 import { model } from "./models";
 import type { Marker } from "./hud";
 
 const euler = new Euler(), pos = new Vector3(), quat = new Quaternion(), scale = new Vector3();
 const matrix = new Matrix4(), tone = new Color();
-const white = new Color(), shadow = new Color("#a8adbc"), ghost = new Color("#fcfcff");
-const tauHalf = Math.PI;
+const white = new Color(), drive = new Color("#68eeff"), hazard = new Color("#ff291c");
 
 export interface Actor extends Marker {
-  home: Point;
+  port: Base;
+  slot: Slot;
   phase: number;
   angle: number;
   age: number;
   death: number;
-  sleeping: number;
-  speed: number;
+  center: number;
   goal: number;
-  build: number;
 }
-export function actor(unit: Unit, home: Point, delay: number): Actor {
+export function actor(unit: Unit, port: Base, slot: Slot, delay: number): Actor {
   const phase = random(hash(unit.id))() * tau;
   return {
-    ...home, home, unit, phase, angle: Math.sin(phase * 7) * 1.24, age: -delay, death: 0,
-    sleeping: 0, size: tier(unit), goal: tier(unit), visible: false, speed: 0, altitude: 0, build: 1,
+    x: port.x + slot.x, z: port.z + slot.z, port, slot, unit, phase, angle: slot.angle, age: -delay, death: 0,
+    size: tier(unit), goal: tier(unit), visible: false, altitude: 0, center: 0,
   };
 }
-function decal(type: "ring" | "shadow" | "portal") {
-  const c = document.createElement("canvas"); c.width = c.height = 128;
+function decal(type: "ring" | "halo" | "portal") {
+  const c = document.createElement("canvas"); c.width = c.height = type === "ring" ? 512 : 128;
   const ctx = c.getContext("2d")!;
+  ctx.scale(c.width / 128, c.height / 128);
   const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  if (type === "shadow") {
-    grad.addColorStop(0, "#130b13c9"); grad.addColorStop(.61, "#1a0d1a69"); grad.addColorStop(1, "#1a0d1a00");
+  if (type === "halo") {
+    grad.addColorStop(0, "#ffffffff"); grad.addColorStop(.37, "#ffffff63"); grad.addColorStop(1, "#ffffff00");
   } else {
-    grad.addColorStop(0, "#ffffff00"); grad.addColorStop(.75, "#ffffff22");
-    grad.addColorStop(.81, "#ffffff5e"); grad.addColorStop(.819, "#ffffffff");
-    grad.addColorStop(.848, "#ffffffff"); grad.addColorStop(.86, "#ffffff67"); grad.addColorStop(1, "#ffffff00");
+    grad.addColorStop(0, "#ffffff00"); grad.addColorStop(.78, "#ffffff15");
+    grad.addColorStop(.82, "#ffffff4e"); grad.addColorStop(.827, "#ffffffff");
+    grad.addColorStop(.844, "#ffffffff"); grad.addColorStop(.853, "#ffffff48"); grad.addColorStop(1, "#ffffff00");
   }
   ctx.fillStyle = grad; ctx.fillRect(0, 0, 128, 128);
   if (type === "ring") {
-    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.7;
     ctx.translate(64, 64);
     for (let i = 0; i < 4; i++) {
-      ctx.rotate(tau / 4); ctx.beginPath(); ctx.moveTo(0, 43); ctx.lineTo(-8, 60); ctx.lineTo(8, 60); ctx.fill();
+      ctx.rotate(tau / 4); ctx.beginPath(); ctx.moveTo(29, 48); ctx.lineTo(48, 48); ctx.lineTo(48, 29); ctx.stroke();
     }
   }
   return new CanvasTexture(c);
@@ -57,14 +56,35 @@ export function createArmy() {
   const group = new Group();
   const batches: { start(): void; finish(): void; dispose(): void }[] = [];
   const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
-  const maps = [decal("shadow"), decal("ring"), decal("portal")];
+  const glow = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = "varying float hologram;\n" + shader.vertexShader.replace("#include <color_vertex>", `
+      hologram = instanceColor.b;
+      vec3 hull = color.rgb;
+      float luma = dot(hull, vec3(.22,.71,.07));
+      vec3 cold = (.08 + luma*.28) * vec3(.4,.59,.86);
+      vec3 blueprint = (.25 + luma*.87) * vec3(.045,1.3,2.35);
+      hull = mix(mix(hull,cold,instanceColor.g),blueprint,instanceColor.b);
+      vColor = vec4(hull * instanceColor.r, 1.);
+    `);
+    shader.fragmentShader = "varying float hologram;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
+      #include <color_fragment>
+      if (hologram > .5 && mod(gl_FragCoord.y, 5.) < 1.) discard;
+    `);
+  };
+  glow.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace("#include <color_vertex>", `
+      vColor = vec4(mix(color.rgb, vec3(1.,.024,.016), instanceColor.g) * instanceColor.r, 1.);
+    `);
+  };
+  const maps = [decal("halo"), decal("ring"), decal("portal")];
   const basic = new MeshBasicMaterial({ side: DoubleSide });
-  const emissive = new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false, opacity: .27 });
-  const materials = new Set<Material>();
-  function batch(geo: BufferGeometry, mat: Material, initial = 16, lit = false) {
+  const emissive = new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false, opacity: .38 });
+  const materials = new Set<Material>([material, glow]);
+  function batch(geo: BufferGeometry, mat: Material, initial = 16) {
     const make = (n: number) => {
       const mesh = new InstancedMesh(geo, mat, n);
-      mesh.count = 0; mesh.receiveShadow = lit;
+      mesh.count = 0;
       mesh.setColorAt(0, white); mesh.instanceColor!.setUsage(DynamicDrawUsage);
       mesh.instanceMatrix.setUsage(DynamicDrawUsage); mesh.frustumCulled = false;
       group.add(mesh);
@@ -97,107 +117,114 @@ export function createArmy() {
     batches.push(result);
     return result;
   }
-  const planes = maps.map((map, i) => batch(new PlaneGeometry().rotateX(-Math.PI / 2),
-    new MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: i === 2 ? AdditiveBlending : NormalBlending }), i ? 12 : 192));
-  const [shade, selection, portal] = planes;
-  const sparkle = batch(new OctahedronGeometry(.5), basic, 512);
-  const crown = batch(new RingGeometry(.945, 1, 40).rotateX(-Math.PI / 2), basic, 96);
-  const beam = batch(new CylinderGeometry(.58, .41, 1, 10), emissive, 32);
+  const [halo, selection, portal] = maps.map((map, i) => batch(new PlaneGeometry().rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: AdditiveBlending }), i ? 16 : 256));
+  const spark = batch(new OctahedronGeometry(.5), basic, 384);
+  const beam = batch(new CylinderGeometry(.5, .5, 1, 6), emissive, 64);
   const smoke = batch(new OctahedronGeometry(.5), new MeshLambertMaterial({ flatShading: true }), 96);
-  const messengers = new Map<ProviderId, ReturnType<typeof prepare>>();
+  const ships = new Map<ProviderId, ReturnType<typeof prepare>>();
   function prepare(id: ProviderId) {
     const detail = model(id);
-    return { ...detail, body: batch(detail.body, material, 16, true), moving: batch(detail.moving, material, 16, true) };
+    const accent = new Color(colors[id]).lerp(drive, .47);
+    return {
+      ...detail, accent, body: batch(detail.body, material), moving: batch(detail.moving, material),
+      glow: detail.glow && batch(detail.glow, glow),
+    };
   }
-  const rnd = random(77);
-  const dust = Array.from({ length: 150 }, () => ({ x: rnd() * 2 - 1, z: rnd() * 2 - 1, phase: rnd() * tau }));
-  function draw(a: Actor, dt: number, t: number, selected: boolean, hover: boolean, cameraYaw: number) {
-    if (!messengers.has(a.unit.provider)) messengers.set(a.unit.provider, prepare(a.unit.provider));
-    const m = messengers.get(a.unit.provider)!;
-    const p = a.phase, state = a.unit.state;
-    const asleep = state === "sleeping" || state === "stopped" || state === "stopping";
-    const deploying = state === "deploying", running = state === "running";
-    const blend = 1 - Math.exp(-dt * 6);
-    a.sleeping += (Number(asleep) - a.sleeping) * blend;
-    a.build += ((deploying ? .74 : 1) - a.build) * blend;
+  function draw(a: Actor, dt: number, t: number, selected: boolean, hover: boolean, yaw: number) {
+    if (!ships.has(a.unit.provider)) ships.set(a.unit.provider, prepare(a.unit.provider));
+    const m = ships.get(a.unit.provider)!;
+    const p = a.phase, state = a.unit.state, { port, slot } = a;
+    const stopped = state === "stopped", asleep = state === "sleeping" || state === "stopping";
+    const deploying = state === "deploying", running = state === "running", error = state === "error";
+    const blend = 1 - Math.exp(-dt * 4.5);
     a.size += (a.goal - a.size) * blend;
-    const clock = t * .42 + p * 5;
-    const roam = running && !a.death ? .45 : 0;
-    const dx = a.home.x + Math.cos(clock * 1.28) * roam - a.x, dz = a.home.z + Math.sin(clock) * roam - a.z;
-    const dist = Math.hypot(dx, dz), step = Math.min(dist, dt * Math.min(12, 1.3 + dist));
-    if (dist > .039) {
-      a.x += dx * step / dist; a.z += dz * step / dist;
-      if (dist > .52 || running && !selected && Math.sin(t * .66 + p * 2) > .51) {
-        const diff = Math.atan2(dx, dz) - a.angle;
-        a.angle += Math.atan2(Math.sin(diff), Math.cos(diff)) * blend * .52;
+    const orbit = slot.angle + t * slot.spin;
+    const bob = Math.sin(t * (stopped ? .31 : 1.79) + p);
+    const radius = slot.distance + (running ? .29 * Math.sin(t * .69 + p) : stopped ? .19 * bob : 0);
+    const ease = a.age <= dt ? 1 : blend;
+    a.x += (port.x + Math.sin(orbit) * radius - a.x) * ease;
+    a.z += (port.z + Math.cos(orbit) * radius - a.z) * ease;
+    const heading = selected ? yaw + .57 : orbit + (running ? Math.sign(slot.spin) * Math.PI / 2 : stopped ? p + .18 * bob : 0);
+    const diff = heading - a.angle;
+    a.angle += Math.atan2(Math.sin(diff), Math.cos(diff)) * ease;
+    const arrival = clamp(a.age / .48, 0, 1), departure = a.death;
+    const warp = departure || 1 - arrival;
+    const x = a.x, z = a.z, s = a.size * (1 - warp ** 2) * (selected ? .97 : .84);
+    const y = running ? .19 + bob * .14 : stopped ? -.12 + bob * .18 : .04 + bob * .048;
+    const height = m.height * s;
+    a.center = y + height * .48; a.altitude = y + height;
+    const tilt = stopped ? .38 * Math.sin(t * .2 + p) : running ? .19 * Math.sign(slot.spin) + .092 * bob : .023 * bob;
+    const pitch = stopped ? .31 * Math.cos(t * .22 + p) : running ? .064 * bob : 0;
+    const flicker = .76 + .21 * Math.sin(29 * t + p) + .08 * Math.sin(63 * t);
+    const pulse = .57 + .42 * Math.sin(6 * t + p);
+    const brightness = deploying ? flicker : asleep ? .67 : 1;
+    const hull = tone.setRGB(brightness, Number(stopped), Number(deploying));
+    const depth = s * (1 + 3.16 * warp);
+    m.body.add(hull, x, y, z, s, s, depth, pitch, a.angle, tilt);
+    const turn = stopped || asleep ? 0 : m.orbit ? t * 1.16 + p : Math.sin(2.1 * t + p) * .052;
+    m.moving.add(hull, x, y, z, s, s, depth, pitch, a.angle + turn, tilt);
+    if (m.glow && !stopped) {
+      const power = asleep ? .16 + .1 * bob : deploying ? 3.8 * flicker : error ? 6 * pulse : 3.6;
+      m.glow.add(tone.setRGB(power, Number(error), 0), x, y, z, s, s, depth, pitch, a.angle, tilt);
+    }
+    if (selected || hover) selection.add(selected ? drive : white, x, y - .02, z, s * (3.31 + bob * .09));
+    if (warp > 0) {
+      const flash = Math.sin(warp * Math.PI);
+      const spread = (departure ? warp : arrival) * a.size;
+      portal.add(tone.copy(drive).multiplyScalar(flash * 2), x, y, z, spread * 4.3);
+      halo.add(tone.copy(drive).multiplyScalar(flash * 4), x, a.center, z, a.size * 3, 1, flash * 12, 0, a.angle);
+      spark.add(white, x, a.center, z, s * .66 * flash, s * .66 * flash, flash * 7, 0, a.angle);
+    }
+    if (stopped) return;
+    if (asleep) {
+      const start = 3.26 * port.scale, end = radius - s * .53;
+      if (port.key && end > start) {
+        const d = (start + end) / 2;
+        beam.add(drive, port.x + Math.sin(orbit) * d, .19, port.z + Math.cos(orbit) * d,
+          .086, end - start, .086, Math.PI / 2, orbit);
       }
+      return;
     }
-    if (selected && dist <= .52) {
-      const face = cameraYaw + (a.unit.provider === "boat" ? .61 : -.27) - a.angle;
-      a.angle += Math.atan2(Math.sin(face), Math.cos(face)) * blend;
+    if (running) {
+      const rear = s * 1.34;
+      const dx = Math.sin(a.angle), dz = Math.cos(a.angle);
+      halo.add(tone.copy(m.accent).multiplyScalar(.64), x - rear * dx, y + s * .39, z - rear * dz,
+        s * .48, 1, s * (2.32 + .3 * bob), pitch, a.angle, tilt);
+      spark.add(tone.copy(m.accent).multiplyScalar(1.7), x - s * dx, y + s * .39, z - s * dz,
+        s * .084, s * .071, .74 * s, pitch, a.angle, tilt);
+      return;
     }
-    a.speed += (Math.min(1, dist * 1.8) - a.speed) * blend;
-    const land = clamp(a.age / .54, 0, 1), gone = a.death;
-    const fall = (1 - land) ** 2 * 5.5;
-    const born = .18 + .82 * land + Math.sin(land * Math.PI) * .47;
-    const bob = Math.sin(t * 2.4 + p), walk = Math.sin(t * 12 + p);
-    const hoverer = ["celesto", "orble", "runcloud"].includes(a.unit.provider);
-    const x = a.x, z = a.z, raw = a.size * a.build, s = raw * born * (1 - gone ** 2) * (selected ? 1.05 + .038 * bob : 1);
-    const y = .035 + fall + gone * gone * 6 + s * ((hoverer ? .115 + .11 * bob : .013 + .013 * bob) +
-      Math.abs(walk) * .131 * a.speed + .16 * a.sleeping);
-    const h = s * (1 + bob * .026 + Math.sin(t * 7 + p) * (deploying ? .078 : .014) - a.sleeping * .16);
-    const tilt = a.sleeping * .83 + walk * .083 * a.speed;
-    const color = ghost.copy(white).lerp(shadow, a.sleeping);
-    m.body.add(color, x, y, z, s, h, s, 0, a.angle, tilt);
-    m.moving.add(color, x, y + s * (bob + 1) * .046, z, s, h, s, 0, a.angle +
-      (m.orbit ? t * 1.62 + p : Math.sin(t * 3 + p) * (a.unit.provider === "lizard" ? .44 : .064)), tilt + .047 * bob);
-    a.altitude = y + m.height * h * (1 - a.sleeping * .21);
-    shade.add(white, x + .14 * s, .023, z, 2.68 * s, 1, 2.23 * s);
-    if (raw > 1.28) {
-      crown.add("#ffd459", x, .037, z, s * 1.02);
-      const n = raw >= 2.43 ? 3 : raw >= 1.8 ? 2 : 1;
-      for (let i = 0; i < n; i++) sparkle.add("#ffef8e", x + (i - (n - 1) / 2) * s * .26, .09, z + s, s * .24, s * .14, s * .25);
+    if (deploying) {
+      const dx = x - port.x, dz = z - port.z, dy = a.center - .87;
+      const length = Math.hypot(dx, dz, dy);
+      beam.add(drive, x - dx * .5, .87 + dy * .5, z - dz * .5, .062, length, .062,
+        Math.acos(dy / length), Math.atan2(dx, dz));
+      portal.add(drive, x, y + height * ((t * .67 + p) % 1), z, s * 2.42);
+    } else {
+      halo.add(tone.copy(hazard).multiplyScalar(2.4 * pulse), x, a.altitude, z, s * 1.8);
+      spark.add(tone.copy(hazard).multiplyScalar(8 * pulse), x, a.altitude, z, s * .29);
     }
-    if (selected || hover) selection.add(selected ? "#91ff4d" : "#fff8c1", x, .065, z, (2.92 + bob * .14) * s);
-    if (a.unit.provider === "orble") portal.add("#4afff4", x, .039, z, s * (2.54 + .25 * bob));
-    if (a.age < 1.08 || gone) {
-      const f = gone || a.age / 1.08;
-      const tint = gone ? "#8dfaff" : "#fff288";
-      portal.add(tint, x, .08, z, raw * 3.7 * Math.sin(f * tauHalf));
-      if (gone) beam.add(tint, x, 4.5, z, raw * 2.6 * Math.sin(f * tauHalf), 9, raw * 2.6 * Math.sin(f * tauHalf));
-      for (let i = 0; i < 8; i++) {
-        const r = raw * (.25 + f * 1.37), size = raw * Math.sin(f * tauHalf) * .45;
-        const px = x + Math.sin(i * .785 + p) * r, pz = z + Math.cos(i * .785 + p) * r;
-        smoke.add(gone ? tint : "#efcb8d", px, gone ? f * (i % 4 + 2) : .26 + f * .34, pz, size);
-      }
-    }
-    if (running || deploying || state === "error") {
-      const n = deploying ? 5 : running ? 1 : 4;
-      for (let i = 0; i < n; i++) {
-        const f = (t * (running ? .55 : .86) + p + i / n) % 1;
-        const px = x + s * Math.cos(i * 2.73 + p) * .7, pz = z + s * Math.sin(i * 2.73 + p) * .7;
-        const size = Math.sin(f * tauHalf) * s;
-        if (state === "error") smoke.add(i % 2 ? "#5e4852" : "#3d3240", px, y + s * (1 + f * 2.12), pz, size * .55);
-        else sparkle.add(deploying ? "#ffee72" : "#fdffaf", px, y + s * (.58 + f * 1.47), pz, size * .14, size * .29, size * .14);
-      }
+    for (let i = 0; i < 5; i++) {
+      const f = (t * 1.28 + p + i / 5) % 1;
+      const px = x + s * Math.cos(i * 2.73 + p) * .78, pz = z + s * Math.sin(i * 2.73 + p) * .78;
+      const width = Math.sin(f * Math.PI) * s;
+      if (error && i % 2) smoke.add("#535164", px, a.center + s * f * 1.7, pz, width * .39);
+      else spark.add(error ? "#ff9134" : "#abfaff", px, y + f * height * 1.2, pz, width * .08, width * .24, width * .08);
     }
   }
   return {
     group,
     update(actors: Map<string, Actor>, dt: number, t: number, selected: string | null, hover: string | null,
-           shown: (u: Unit) => boolean, reach: number, cameraYaw: number) {
+           shown: (u: Unit) => boolean, yaw: number) {
       for (const batch of batches) batch.start();
-      for (const [id, a] of actors) {
+      for (const a of actors.values()) {
+        const id = a.unit.id;
         a.age += dt;
-        if (a.death) a.death += dt * 1.16;
+        if (a.death) a.death += dt * 1.74;
         if (a.death >= 1) { actors.delete(id); continue; }
         a.visible = a.age >= 0 && !a.death && shown(a.unit);
-        if (a.visible || a.death && shown(a.unit)) draw(a, dt, t, selected === id, hover === id, cameraYaw);
-      }
-      for (const p of dust) {
-        const size = .048 + .036 * Math.sin(t * 1.7 + p.phase);
-        sparkle.add("#fff4a5", p.x * reach + Math.sin(t * .35 + p.phase), 1.73 + Math.sin(t * .63 + p.phase) * 1.39,
-          p.z * reach + Math.cos(t * .29 + p.phase), size);
+        if (a.visible || a.death && shown(a.unit)) draw(a, dt, t, selected === id, hover === id, yaw);
       }
       for (const batch of batches) batch.finish();
     },

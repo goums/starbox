@@ -57,6 +57,47 @@ export class Builder {
     for (let i = 0; i < 3; i++) this.colors.push(t.r, t.g, t.b);
     return this;
   }
+  private sweep(color: string, rings: number[][][]) {
+    const first = rings[0], last = rings[rings.length - 1];
+    for (let i = 1; i < first.length - 1; i++) {
+      this.triangle(color, first[0], first[i + 1], first[i]);
+      this.triangle(color, last[0], last[i], last[i + 1]);
+    }
+    for (let i = 1; i < rings.length; i++) {
+      const a = rings[i - 1], b = rings[i];
+      for (let j = 0; j < a.length; j++) {
+        const k = (j + 1) % a.length;
+        this.triangle(color, a[j], a[k], b[k]);
+        this.triangle(color, a[j], b[k], b[j]);
+      }
+    }
+    return this;
+  }
+  loft(color: string, sections: [z: number, width: number, bottom: number, top: number, x?: number][], bevel = .22) {
+    return this.sweep(color, sections.map(([z, w, low, high, x = 0]) => {
+      const l = x - w / 2, r = x + w / 2, c = Math.min(w, high - low) * bevel;
+      if (!c) return [[l, low, z], [r, low, z], [r, high, z], [l, high, z]];
+      return [
+        [l + c, low, z], [r - c, low, z], [r, low + c, z], [r, high - c, z],
+        [r - c, high, z], [l + c, high, z], [l, high - c, z], [l, low + c, z],
+      ];
+    }));
+  }
+  plate(color: string, y: number, h: number, outline: [x: number, z: number][]) {
+    const area = outline.reduce((a, [x, z], i) => {
+      const [u, v] = outline[(i + 1) % outline.length];
+      return a + x * v - z * u;
+    }, 0);
+    const points = area > 0 ? outline.slice().reverse() : outline;
+    return this.sweep(color, [y - h / 2, y + h / 2].map(level => points.map(([x, z]) => [x, level, z])));
+  }
+  slab(color: string, x: number, y: number, z: number, w: number, h: number, d: number, cut: number) {
+    const l = x - w / 2, r = x + w / 2, a = z - d / 2, b = z + d / 2;
+    return this.plate(color, y, h, [
+      [l + cut, a], [r - cut, a], [r, a + cut], [r, b - cut],
+      [r - cut, b], [l + cut, b], [l, b - cut], [l, a + cut],
+    ]);
+  }
   add(other: Builder, x: number, y: number, z: number, size = 1, angle = 0) {
     const cos = Math.cos(angle) * size, sin = Math.sin(angle) * size;
     for (let i = 0; i < other.positions.length; i += 3) {

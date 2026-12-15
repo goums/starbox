@@ -1,8 +1,12 @@
 # ⚔️ Simbox
 
-Every sandbox/VM you have running, across 13 sandbox providers, as units on a 3D real-time-strategy battlefield.
+Every sandbox/VM you have running, across 13 sandbox providers, as units as ships in a 3D real-time-strategy space scene: a station per project, a ship per sandbox, a debris field for the unassigned.
 
-![Simbox battlefield](docs/overview.jpg)
+![Simbox space fleet](docs/overview.jpg)
+
+Each provider flies its own original ship, drawn to evoke the brand (palette, mascot or logo motif), not copied from it:
+
+![The 13 provider ships](docs/ships.jpg)
 
 **Hosted demo:** https://goums.github.io/simbox/ (demo data; briq and lizard also work live with a key typed into the page). For all 13 providers, run it locally.
 
@@ -44,7 +48,7 @@ Options: `--port N` (or `SIMBOX_PORT`, default 1420, falls back to the next free
 - One unit model per provider (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…), scaled by vCPU/RAM.
 - Click a unit: a voice line (Web Speech API, per-provider pitch/rate, state-aware lines) and a panel with provider, id, size, state, uptime, region, metadata.
 - Bubbles for sleeping / deploying / running (and the current command when a provider exposes it; none of the 13 list APIs do today).
-- Units grouped into **bases** by project (label, metadata, repo or shared name prefix); the rest gather in the Unassigned camp.
+- Units grouped into **bases** by project (label, metadata, repo or shared name prefix); the rest gather in the Unassigned debris field.
 - Polling refresh; units spawn and despawn with animations. Demo mode (button in the UI, or `?demo=1`) works without any key.
 
 ![Selecting a unit](docs/unit-panel.jpg)

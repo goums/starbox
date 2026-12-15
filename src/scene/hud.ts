@@ -3,46 +3,54 @@ import type { Unit, UnitState } from "../types";
 import { type Base, type Point, clamp, colors, tau } from "./layout";
 
 const stateColors: Record<UnitState, string> = {
-  running: "#74f06e", sleeping: "#b8c5de", error: "#ff6756", deploying: "#69c6ff",
-  stopping: "#ffc872", stopped: "#abb1bf",
+  running: "#5ef2ca", sleeping: "#b5c9ef", error: "#ff665f", deploying: "#65daff",
+  stopping: "#ffc675", stopped: "#abb1bf",
 };
 const icons: Record<UnitState, string> = {
-  running: "⚙", sleeping: "Zᶻ", error: "!", deploying: "⚒", stopping: "◷", stopped: "■",
+  running: "▶", sleeping: "Zᶻ", error: "!", deploying: "◇", stopping: "◷", stopped: "■",
 };
 const css = `
-.rts-hud { position:absolute; inset:0; pointer-events:none; overflow:hidden; user-select:none;
-  background:radial-gradient(ellipse at 50% 46%, transparent 54%, #172d483b 98%, #12213854); }
+.rts-hud { position:absolute; inset:0; pointer-events:none; overflow:hidden; user-select:none; }
 .rts-base,.rts-bubble,.rts-bar { position:absolute; left:0; top:0; box-sizing:border-box; white-space:nowrap;
-  display:flex; align-items:center; color:#fff4cd; line-height:1; transform-origin:bottom center;
-  transition:opacity .15s; text-shadow:0 1px 2px #181225; }
-.rts-base { padding:5px 7px 5px 9px; gap:8px; border:1px solid #f8d888; border-radius:5px;
-  background:linear-gradient(#343241f7,#1a1724f7); box-shadow:0 0 0 2px #201927,0 4px 5px #23142066,inset 0 1px #fff2;
-  font:bold 15px/1.2 Georgia,serif; letter-spacing:.2px; }
-.rts-base:before { content:""; width:10px; height:14px; background:var(--flag); clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%); }
-.rts-base:after,.rts-bubble:after { content:""; position:absolute; bottom:-7px; left:calc(50% - 6px);
-  width:12px; height:7px; clip-path:polygon(0 0,100% 0,50% 100%); background:#f8d888; }
-.rts-base b { color:#ffdc83; font:700 12px/16px system-ui,sans-serif; border-left:1px solid #ab8e56; padding-left:7px; }
+  display:flex; align-items:center; color:#edfaff; line-height:1; transform-origin:bottom center;
+  transition:opacity .14s; text-shadow:0 1px 3px #031325; }
+.rts-base { padding:5px 8px 5px 10px; gap:9px; border:1px solid #7cdbff94; border-radius:3px;
+  background:linear-gradient(115deg,#102b44f5,#071328dc); box-shadow:0 0 16px #1c99ef24,inset 0 1px #fff2;
+  font:650 15px/1.2 system-ui,sans-serif; letter-spacing:.25px; }
+.rts-base:before { content:""; width:7px; height:7px; background:var(--flag); transform:rotate(45deg);
+  border:1px solid #ffffff7a; box-shadow:0 0 8px var(--flag); }
+.rts-base:after,.rts-bubble:after { content:""; position:absolute; bottom:-6px; left:calc(50% - 5px);
+  width:10px; height:6px; clip-path:polygon(0 0,100% 0,50% 100%); background:#83dfffad; }
+.rts-base b { color:#9ceaff; font:600 12px/17px ui-monospace,monospace; border-left:1px solid #70cdf04f; padding-left:8px; }
 .rts-base span { max-width:184px; overflow:hidden; text-overflow:ellipsis; }
-.rts-bubble { gap:6px; padding:5px 9px 5px 6px; background:#171c2af2; border:1px solid var(--state); border-radius:8px;
-  color:#fffcf5; box-shadow:0 2px 5px #241f2580; font:600 12px/1.22 system-ui,sans-serif; }
-.rts-bubble:after { background:var(--state); }
-.rts-bubble b { display:grid; place-items:center; min-width:17px; height:17px; font:900 14px/1 sans-serif; color:var(--state); }
-.rts-bubble[data-state=error] b { border-radius:50%; background:#e53e31; color:white; }
-.rts-bubble[data-state=sleeping] b { font-size:12px; letter-spacing:-1px; }
-.rts-bubble.rts-small { width:19px; height:19px; padding:0; display:grid; place-items:center; border-radius:50%; }
+.rts-base i { position:absolute; top:calc(100% + 6px); left:50%; width:1px; height:var(--leader);
+  background:linear-gradient(#9ce6ff99,#70d6ff3b); }
+.rts-bubble { gap:5px; padding:4px 9px 4px 5px; background:#071528e8; border:1px solid #77d7ff80; border-radius:5px;
+  box-shadow:0 2px 7px #0511279a; font:500 12px/1.2 ui-monospace,monospace; }
+.rts-bubble b { display:grid; place-items:center; min-width:16px; height:16px; font:800 12px/1 sans-serif; color:var(--state); }
+.rts-bubble[data-state=error] b { border-radius:50%; background:#ce343e; color:white; }
+.rts-bubble[data-state=stopped] { color:var(--state); border-color:#7c91b281; }
+.rts-bubble[data-state=sleeping] b { font-size:13px; letter-spacing:-1px; }
+.rts-bubble.rts-small { width:18px; height:18px; padding:0; display:grid; place-items:center; border-radius:50%; }
 .rts-bubble.rts-small:after,.rts-bubble.rts-small:before,.rts-bubble.rts-small span { display:none; }
 .rts-bubble.rts-small[data-state=sleeping] { background:none; border:0; box-shadow:none; }
-.rts-bubble.rts-small[data-state=sleeping] b { color:white; font-size:15px; text-shadow:0 1px 2px #1a163f,1px 1px #312a62,-1px -1px #312a62; animation:rts-zzz 2.6s ease-in-out infinite; }
+.rts-bubble.rts-small[data-state=sleeping] b { color:#cce6ff; font-size:15px; text-shadow:0 1px 3px #0d1034; animation:rts-zzz 2.6s ease-in-out infinite; }
 @keyframes rts-zzz { 50% { transform:translate(3px,-4px); opacity:.76; } }
-.rts-bubble[data-state=deploying] { padding-bottom:8px; }
+.rts-bubble[data-state=deploying] { padding-bottom:7px; }
 .rts-bubble[data-state=deploying]:before { content:""; position:absolute; bottom:3px; left:8px; right:8px;
   height:2px; background:linear-gradient(90deg,#23598b,#90deff,#23598b); background-size:160%; animation:rts-work 1.5s linear infinite; }
 @keyframes rts-work { to { background-position:260% 0 } }
-.rts-bar { height:7px; width:48px; border-radius:3px; border:2px solid #241f2a; background:var(--state); box-shadow:0 1px 3px #0006; }
+.rts-bar { height:4px; width:52px; border-radius:1px; border:1px solid #00152d;
+  background:repeating-linear-gradient(90deg,var(--state) 0 9px,#0c2439 9px 10px); box-shadow:0 0 6px #092138; }
 .rts-minimap { box-sizing:border-box; position:absolute; bottom:18px; left:18px; pointer-events:auto; cursor:crosshair; touch-action:none;
-  background:#24384a; width:clamp(106px,14vw,188px); aspect-ratio:1; border-radius:50%; border:4px solid #392c27;
-  box-shadow:0 0 0 2px #deb357,0 0 0 4px #231c29,0 6px 12px #1717259c; }
-@media(max-width:600px) { .rts-minimap { bottom:13px; left:13px } }
+  background:#051126; width:clamp(106px,13vw,178px); aspect-ratio:1; border-radius:50%; border:2px solid #081d33;
+  box-shadow:0 0 0 1px #68d6faab,0 0 0 5px #06102494,0 0 19px #48c1ff38; z-index:4; }
+@media(max-width:600px) {
+  .rts-minimap { bottom:13px; left:13px }
+  .rts-base { gap:5px; padding:4px 6px; font-size:14px; }
+  .rts-base span { max-width:74px; }
+  .rts-base b { padding-left:4px; }
+}
 `;
 
 export interface Marker extends Point {
@@ -64,7 +72,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
   const mini = document.createElement("canvas");
   mini.width = mini.height = 384;
   mini.className = "rts-minimap";
-  mini.setAttribute("aria-label", "Minimap — click to move camera");
+  mini.setAttribute("aria-label", "Radar — click to move camera");
   overlay.append(style, mini);
   container.append(overlay);
   const ctx = mini.getContext("2d")!;
@@ -85,9 +93,13 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
     return el;
   }
   const bars = [item("bar"), item("bar")];
+  const projected = { x: 0, y: 0, behind: false };
   const project = (p: Point, y: number) => {
     temp.set(p.x, y, p.z).project(camera);
-    return { x: (temp.x + 1) * width * .5, y: (1 - temp.y) * height * .5, behind: temp.z > 1 };
+    projected.x = (temp.x + 1) * width * .5;
+    projected.y = (1 - temp.y) * height * .5;
+    projected.behind = temp.z > 1 || temp.z < -1;
+    return projected;
   };
   function display(el: Element, x: number, y: number, scale: number, alpha = 1) {
     el.style.opacity = String(alpha);
@@ -100,7 +112,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
       el.append(document.createElement("b"), document.createElement("span"));
       bubbles.set(u.id, el);
     }
-    const text = u.state + (u.command ? ": " + shorten(u.command, 28) : "");
+    const text = u.state + (u.state === "running" && u.command ? ": " + shorten(u.command, 28) : "");
     if (el.lastElementChild!.textContent !== text) {
       el.lastElementChild!.textContent = text;
       el.firstElementChild!.textContent = icons[u.state];
@@ -109,39 +121,64 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
     }
     return el;
   }
-  function minimap(markers: Iterable<Marker>, point: (x: number, y: number) => Point) {
+  const trail = document.createElement("canvas");
+  trail.width = trail.height = 384;
+  const sweep = trail.getContext("2d")!;
+  const fade = sweep.createConicGradient(0, 192, 192);
+  fade.addColorStop(0, "#53ddff00"); fade.addColorStop(.8, "#53ddff00"); fade.addColorStop(1, "#53ddff45");
+  sweep.fillStyle = fade; sweep.beginPath(); sweep.arc(192, 192, 186, 0, tau); sweep.fill();
+  sweep.fillStyle = "#71ebffdb"; sweep.fillRect(192, 191, 185, 2);
+  const coord = (v: number) => (v / span + .5) * 384;
+  let previousSweep = -1;
+  function minimap(markers: Iterable<Marker>, point: (x: number, y: number) => Point, t: number) {
+    if (t - previousSweep < .04) return;
+    previousSweep = t;
     ctx.drawImage(chart, 0, 0);
-    const coord = (v: number) => (v / span + .5) * 384;
+    ctx.save(); ctx.translate(192, 192); ctx.rotate(t * .94); ctx.drawImage(trail, -192, -192); ctx.restore();
     for (const m of markers) {
       if (!m.visible) continue;
+      const stopped = m.unit.state === "stopped";
       ctx.fillStyle = colors[m.unit.provider];
-      ctx.strokeStyle = "#201d27d9"; ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.arc(coord(m.x), coord(m.z), 3.7 + m.size * .88, 0, tau);
-      ctx.stroke(); ctx.fill();
+      ctx.globalAlpha = stopped ? .36 : 1;
+      ctx.beginPath(); ctx.arc(coord(m.x), coord(m.z), stopped ? 1.95 : 2.86 + m.size * .48, 0, tau); ctx.fill();
     }
+    ctx.globalAlpha = 1;
     ctx.beginPath();
-    for (const [x, y] of [[0, 0], [width, 0], [width, height], [0, height]]) {
-      const p = point(x, y);
+    for (let i = 0; i < 4; i++) {
+      const p = point(i === 1 || i === 2 ? width : 0, i >= 2 ? height : 0);
       ctx.lineTo(coord(p.x), coord(p.z));
     }
-    ctx.closePath(); ctx.fillStyle = "#ffffea18"; ctx.fill();
-    ctx.strokeStyle = "#fff5be"; ctx.lineWidth = 3; ctx.stroke();
-    ctx.strokeStyle = "#eec974"; ctx.beginPath(); ctx.arc(192, 192, 189, 0, tau); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(170, 1); ctx.lineTo(214, 1); ctx.lineTo(192, 47); ctx.closePath();
-    ctx.fillStyle = "#35262a"; ctx.fill(); ctx.stroke();
-    ctx.font = "bold 22px Georgia"; ctx.fillStyle = "#fff0b8"; ctx.textAlign = "center"; ctx.fillText("N", 192, 24);
+    ctx.closePath(); ctx.fillStyle = "#70eaff11"; ctx.fill();
+    ctx.strokeStyle = "#c5fbffd9"; ctx.lineWidth = 2.1; ctx.stroke();
+  }
+  const used = new Set<string>();
+  const rects: { x: number; y: number; r: number; h: number }[] = [];
+  let count = 0;
+  function reserve(x: number, y: number, r: number, h = 31) {
+    const rect = rects[count] ??= { x, y, r, h };
+    rect.x = x; rect.y = y; rect.r = r; rect.h = h; count++;
+  }
+  function collision(x: number, y: number, r: number) {
+    for (let i = 0; i < count; i++) {
+      const p = rects[i];
+      if (Math.abs(x - p.x) < p.r + r + 4 && Math.abs(y - p.y) < p.h) return true;
+    }
+    return false;
   }
   return {
     resize(w: number, h: number) { width = w; height = h; },
-    setMap(canvas: HTMLCanvasElement, range: number, reach: number) {
-      span = reach * 2;
-      const g = chart.getContext("2d")!;
-      const pixels = 384 * range * 2 / span;
-      g.fillStyle = "#28616d"; g.fillRect(0, 0, 384, 384);
-      g.drawImage(canvas, 192 - pixels / 2, 192 - pixels / 2, pixels, pixels);
-      g.fillStyle = "#11233261"; g.fillRect(0, 0, 384, 384);
-    },
     setBases(bases: Base[], visible: (u: Unit) => boolean) {
+      span = 2.22 * Math.max(10, ...bases.map(b => Math.hypot(b.x, b.z) + b.radius));
+      const g = chart.getContext("2d")!;
+      const field = g.createRadialGradient(192, 192, 0, 192, 192, 192);
+      field.addColorStop(0, "#12344b"); field.addColorStop(1, "#051327");
+      g.fillStyle = field; g.fillRect(0, 0, 384, 384);
+      g.strokeStyle = "#53c6ee5e"; g.lineWidth = 1.5;
+      for (let i = 1; i <= 4; i++) { g.beginPath(); g.arc(192, 192, 47 * i, 0, tau); g.stroke(); }
+      g.beginPath(); g.moveTo(0, 192); g.lineTo(384, 192); g.moveTo(192, 0); g.lineTo(192, 384); g.stroke();
+      g.save(); g.translate(192, 192); g.fillStyle = "#7fdaefaf";
+      for (let i = 0; i < 60; i++) { g.fillRect(-1, -187, 2, i % 5 ? 5 : 12); g.rotate(tau / 60); }
+      g.restore();
       const alive = new Set<string>();
       for (const el of labels.values()) el.remove();
       labels.clear();
@@ -149,39 +186,45 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         b.members.forEach(u => alive.add(u.id));
         const count = b.members.filter(visible).length;
         if (!count) continue;
+        g.save(); g.translate(coord(b.x), coord(b.z)); g.rotate(Math.PI / 4);
+        g.fillStyle = b.color; g.fillRect(-6, -6, 12, 12);
+        g.strokeStyle = "#dbf8ff"; g.strokeRect(-6, -6, 12, 12); g.restore();
         const el = item("base");
         el.style.setProperty("--flag", b.color);
         const name = document.createElement("span"), badge = document.createElement("b");
         name.textContent = b.key || "Unassigned"; badge.textContent = String(count);
-        el.append(name, badge); labels.set(b.key, el);
+        el.append(name, badge, document.createElement("i")); labels.set(b.key, el);
       }
       for (const [id, el] of bubbles) if (!alive.has(id)) { el.remove(); bubbles.delete(id); }
     },
     update(bases: Base[], markers: Map<string, Marker>, distance: number, selected: string | null,
-           hover: string | null, point: (x: number, y: number) => Point) {
-      const rects: { x: number; y: number; r: number; h?: number }[] = [];
-      const collision = (x: number, y: number, r: number) =>
-        rects.some(p => Math.abs(x - p.x) < p.r + r + 4 && Math.abs(y - p.y) < (p.h ?? 33));
+           hover: string | null, point: (x: number, y: number) => Point, t: number) {
+      count = 0; used.clear();
       const size = clamp(Math.min(width / 880, height / 690), .72, 1);
       for (const b of bases) {
         const el = labels.get(b.key);
         if (!el) continue;
-        const p = project({ x: b.x, z: b.z - 2.4 }, b.key ? 6.2 : 3.94);
-        const r = (37 + Math.min(11, (b.key || "Unassigned").length) * 3.8) * size;
-        const hide = p.behind || collision(p.x, p.y, r);
-        display(el, p.x, p.y - 5, size, hide ? 0 : 1);
-        if (!hide) rects.push({ x: p.x, y: p.y, r });
+        const p = project(b, 4.65 * b.scale);
+        const r = (width <= 600 ? 60 : 37 + Math.min(20, (b.key || "Unassigned").length) * 3.8) * size;
+        const padding = clamp((distance - 28) / 27, 0, 1) * height * .68 * b.radius / distance;
+        const y = Math.max(Math.min(p.y, height * .145), p.y - padding);
+        const hide = p.behind || y < 0 || y > height + 50 || collision(p.x, y, r);
+        display(el, p.x, y - 5, size, hide ? 0 : 1);
+        if (!hide) {
+          reserve(p.x, y, r);
+          const end = project(b, 3.2 * b.scale).y;
+          el.style.setProperty("--leader", `${Math.round(Math.max(0, end - y) / size)}px`);
+        }
       }
-      const used = new Set<string>();
       let activeBars = 0;
       function show(m: Marker, active: boolean) {
-        if (!m.visible || used.has(m.unit.id)) return;
-        const p = project(m, m.altitude + .23 * m.size);
+        if (!m.visible || used.has(m.unit.id) || (!active && m.unit.state === "stopped")) return;
+        const p = project(m, m.altitude + (active ? .91 : .59) * m.size);
         if (p.behind || p.x < -50 || p.x > width + 50 || p.y > height + 50) return;
-        const worldPixels = height * 1.69 / camera.position.distanceTo(temp.set(m.x, 0, m.z));
+        const worldPixels = height * 1.54 / camera.position.distanceTo(temp.set(m.x, 0, m.z));
         const lod = clamp((worldPixels - 27) / 16, 0, 1);
         const small = !active && lod < .32;
-        if (small && (m.unit.state === "running" || worldPixels < 8)) return;
+        if (small && (m.unit.state === "running" || worldPixels < 12)) return;
         if (small) {
           const x = p.x + m.size * worldPixels * .45, y = p.y - 2;
           if (collision(x, y, 8)) return;
@@ -189,7 +232,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
           el.classList.add("rts-small");
           el.style.zIndex = "0";
           display(el, x, y, .91);
-          rects.push({ x, y, r: 8 }); used.add(m.unit.id);
+          reserve(x, y, 8); used.add(m.unit.id);
           return;
         }
         const r = 49 + Math.min(28, m.unit.command?.length || 0) * 3.5;
@@ -199,12 +242,12 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         el.classList.remove("rts-small");
         el.style.zIndex = active ? "3" : "0";
         const x = active ? clamp(p.x, Math.min(r, width / 2), Math.max(width - r, width / 2)) : p.x;
-        display(el, x, y, active ? 1 : .88 + .12 * lod, active ? 1 : lod);
-        rects.push({ x, y, r }); used.add(m.unit.id);
+        display(el, x, y, active ? 1 : .88 + .12 * lod, active ? 1 : .58 + .42 * lod);
+        reserve(x, y, r); used.add(m.unit.id);
         if (active) {
           const foot = project(m, .02), bar = bars[activeBars++];
           const radius = worldPixels * m.size;
-          rects.push({ x: foot.x, y: foot.y, r: radius, h: radius * 1.3 });
+          reserve(foot.x, foot.y, radius, radius * 1.3);
           bar.style.setProperty("--state", stateColors[m.unit.state]);
           display(bar, foot.x, foot.y + Math.max(13, radius * 1.23 + 7), clamp(radius / 63, .84, 1.4));
         }
@@ -213,7 +256,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
       if (distance < height * .27) for (const m of markers.values()) show(m, false);
       for (const [id, el] of bubbles) if (!used.has(id)) el.style.opacity = "0";
       for (let i = activeBars; i < bars.length; i++) bars[i].style.opacity = "0";
-      minimap(markers.values(), point);
+      minimap(markers.values(), point, t);
     },
     dispose() { overlay.remove(); },
   };

@@ -1,3 +1,4 @@
+import { logoSvg } from "./logo";
 import "./style.css";
 import * as store from "./store";
 import { finishOAuth } from "./oauth";
@@ -39,7 +40,7 @@ const bf = createBattlefield({
   onSelect: (u) => select(u?.id ?? null),
   onUnitClick: (u) => {
     const p = BY_ID[u.provider];
-    speakFor(u, ({ text }) => showSubtitle(`${p.unitEmoji} ${p.unitName}`, text, p.color));
+    speakFor(u, ({ text }) => showSubtitle(`${p.unitName}`, text, p.color));
   },
 });
 
@@ -117,7 +118,7 @@ function renderChips() {
         : `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">error</span>`;
     }
     const nc = !isDemo && local && local.providers.find((x) => x.id === p.id)?.state === "not-configured";
-    return `<div class="chip ${hidden.has(p.id) ? "off" : ""} ${nc ? "nc" : ""}" data-p="${p.id}" style="--c:${p.color}" title="${p.name}: click to show/hide"><i></i>${p.name} <span class="n">${counts.get(p.id) ?? 0}</span>${badge}</div>`;
+    return `<div class="chip ${hidden.has(p.id) ? "off" : ""} ${nc ? "nc" : ""}" data-p="${p.id}" style="--c:${p.color}" title="${p.name}: click to show/hide">${logoSvg(p.id, 14)}${p.name} <span class="n">${counts.get(p.id) ?? 0}</span>${badge}</div>`;
   }).join("") + summary;
   $("chips").querySelectorAll<HTMLElement>(".chip:not(.summary)").forEach((c) => c.addEventListener("click", () => {
     const id = c.dataset.p as ProviderId; hidden.has(id) ? hidden.delete(id) : hidden.add(id);
@@ -221,7 +222,7 @@ function renderEmpty(isDemo: boolean) {
     const configured = local.providers.filter((p) => p.configured);
     const rows = configured.map((p) => `<li><i style="background:${BY_ID[p.id].color}"></i><b>${BY_ID[p.id].name}</b> ${p.state === "ok" ? "connected, no sandboxes running" : p.state === "loading" ? "checking…" : p.state === "auth" ? "key rejected: check " + ENV_SPECS[p.id].key : (p.message ?? "error")}</li>`).join("");
     if (!el) { el = document.createElement("div"); el.id = "empty"; document.body.appendChild(el); }
-    el.innerHTML = `<h2>${configured.length ? "The battlefield is quiet…" : "No keys found"}</h2><p>${configured.length ? "No running sandboxes at the configured providers." : "Add keys to <code>.env</code> next to where you started Simbox (see <code>.env.example</code>), then restart."}</p><ul>${rows}</ul><div class="actions"><button id="e-keys" class="primary">🔑 Providers</button><button id="e-demo">▶ Demo mode</button></div>`;
+    el.innerHTML = `<h2>${configured.length ? "The sector is quiet…" : "No keys found"}</h2><p>${configured.length ? "No running sandboxes at the configured providers." : "Add keys to <code>.env</code> next to where you started Simbox (see <code>.env.example</code>), then restart."}</p><ul>${rows}</ul><div class="actions"><button id="e-keys" class="primary">🔑 Providers</button><button id="e-demo">▶ Demo mode</button></div>`;
     el.querySelector("#e-keys")!.addEventListener("click", () => openProviders(true));
     el.querySelector("#e-demo")!.addEventListener("click", startDemo);
     return;
@@ -233,7 +234,7 @@ function renderEmpty(isDemo: boolean) {
       : st.state === "cors" ? "blocked by the browser (needs CORS): " + p.corsNote : (st.message ?? "error");
     return `<li><i style="background:${p.color}"></i><b>${p.name}</b> ${txt}</li>`;
   }).join("");
-  el.innerHTML = `<h2>The battlefield is quiet…</h2><p>No units to show yet.</p><ul>${rows}</ul><div class="actions"><button id="e-keys" class="primary">🔑 Providers</button><button id="e-demo">▶ Demo mode</button></div>`;
+  el.innerHTML = `<h2>The sector is quiet…</h2><p>No units to show yet.</p><ul>${rows}</ul><div class="actions"><button id="e-keys" class="primary">🔑 Providers</button><button id="e-demo">▶ Demo mode</button></div>`;
   el.querySelector("#e-keys")!.addEventListener("click", () => openProviders(true));
   el.querySelector("#e-demo")!.addEventListener("click", startDemo);
   bf.focus("");
