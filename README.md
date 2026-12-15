@@ -1,27 +1,64 @@
-# ⚔️ Sandbox RTS
+# ⚔️ Simbox
 
-Every sandbox/VM you have running, across sandbox providers, as units on a 3D real-time-strategy battlefield.
+Every sandbox/VM you have running, across 13 sandbox providers, as units on a 3D real-time-strategy battlefield.
 
-**Live:** https://goums.github.io/simbox/ · try **demo mode** to see it without any key.
+![Simbox battlefield](docs/overview.jpg)
 
-- Each provider has its own unit (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…). Unit size follows vCPU/RAM.
-- Click a unit: it talks (Web Speech API, per-provider voice/pitch) and the selection panel shows provider, id, size, state, uptime, region, metadata.
-- Bubbles show sleeping / deploying / running (and the current command when the provider exposes it).
-- Units are grouped into **bases** by project (label, metadata, repo or shared name prefix); everything else gathers in the Unassigned camp.
-- Polls every 20 s; units spawn and despawn with animations.
+**Hosted demo:** https://goums.github.io/simbox/ (demo data; briq and lizard also work live with a key typed into the page). For all 13 providers, run it locally.
 
-## Frontend only, on purpose
+## Quick start (local, 3 steps)
 
-No backend, no proxy, no analytics. API keys live only in your browser's `localStorage` and are sent only to each provider's own API. **Forget all keys** wipes them. Because it's a static page, a provider's API must send CORS headers for the page to read it: see [`PROVIDERS.md`](PROVIDERS.md) for the probed status of each provider (today only briq and lizard work live; the rest are marked *needs CORS*). An optional "CORS proxy URL" field exists under Advanced, off by default; use only a proxy you run yourself because it will see your keys.
+1. **Create a `.env`** in any folder, with the keys of the providers you use (copy [`.env.example`](.env.example): every variable has a link to where the key is created). Leave out the providers you don't use.
+
+   ```
+   BOAT_API_KEY=...
+   BRIQ_API_KEY=...
+   ```
+2. **Run it** from that folder (needs Node 20+):
+
+   ```
+   npx github:goums/simbox
+   ```
+   or, from a clone: `git clone https://github.com/goums/simbox && cd simbox && pnpm i && pnpm start` (put `.env` in the repo folder, or use `--env path/to/.env`).
+3. **Done.** Your browser opens http://127.0.0.1:1420. Providers without a key show as *not configured*; a wrong key shows *bad key* without breaking the others.
+
+Options: `--port N` (or `SIMBOX_PORT`, default 1420, falls back to the next free port), `--env FILE`, `--no-open` (or `SIMBOX_OPEN=0`), `SIMBOX_POLL_SECONDS` (default 15).
+
+![Local mode with dummy keys](docs/local-dummy-keys.jpg)
+
+## Security
+
+- The local server binds **127.0.0.1 only**, rejects requests whose `Host`/`Origin` isn't itself (DNS-rebinding and cross-site protection) and sends **no CORS headers**, so other websites can't read it.
+- Your keys are read from `.env` / the environment by the Node process, used only to call each provider's own API, and **never sent to the browser**: `/api/fleet` returns normalised units and per-provider status only. Provider error messages are scrubbed of key values before they reach the UI.
+- No telemetry, no third-party proxy. Use least-privilege/read-only keys where the provider offers them (Simbox only lists sandboxes). Keep `.env` out of git (it is in `.gitignore`).
+- The hosted GitHub Pages build is frontend-only: keys typed there live in your browser's `localStorage` and go only to the provider. Most provider APIs send no CORS headers, so only briq and lizard work from Pages; see [`PROVIDERS.md`](PROVIDERS.md).
+
+## What you get
+
+- One unit model per provider (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…), scaled by vCPU/RAM.
+- Click a unit: a voice line (Web Speech API, per-provider pitch/rate, state-aware lines) and a panel with provider, id, size, state, uptime, region, metadata.
+- Bubbles for sleeping / deploying / running (and the current command when a provider exposes it; none of the 13 list APIs do today).
+- Units grouped into **bases** by project (label, metadata, repo or shared name prefix); the rest gather in the Unassigned camp.
+- Polling refresh; units spawn and despawn with animations. Demo mode (button in the UI, or `?demo=1`) works without any key.
+
+![Selecting a unit](docs/unit-panel.jpg)
+
+## Providers
+
+boat, munito, briq, instabox, luxor, agents37, run.cloud, lizard, celesto, superserve, orble, depot, styne. [`PROVIDERS.md`](PROVIDERS.md) has the API docs, auth, list endpoint, field mapping and CORS probe results for each. The adapters were written from docs and SDKs and are unit-tested against documented response shapes; they have not yet been validated against real accounts, so please report mismatches. Optional per-provider scoping variables (`LUXOR_WORKSPACE_ID`, `LIZARD_PROJECT_ID`, `ORBLE_PROJECT`, `DEPOT_ORG_ID`) are in `.env.example`.
+
+Boat: `BOAT_API_KEY` is the supported path. "Sign in with Boat" (OAuth2 + PKCE) exists only in the hosted build and needs a client_id registered with Boat; serving on port 1420 (the default) matches the only origin Boat's API currently allows, but OAuth was not validated.
 
 ## Develop
 
 ```
-npm install
-npm run dev      # http://localhost:5173
-npm run build    # typecheck + production bundle in dist/
+npm install        # also builds (prepare)
+npm run dev        # frontend only, http://localhost:5173 (demo mode / browser keys)
+npm test           # adapter + server tests
+npm run build      # typecheck + frontend (dist/) + server bundle (dist-server/)
+npm start          # local server on 127.0.0.1:1420
 ```
 
-Add `?demo=1` to skip onboarding, `?seed=N` for a different demo fleet, `?still=1` to freeze demo churn.
+Stack: Vite, TypeScript, three.js, a dependency-free Node HTTP server. Adapters live in `src/adapters/` and are shared by the browser build and the server.
 
-Stack: Vite, TypeScript, three.js. Adapters live in `src/adapters/` (one per provider, plain `fetch`).
+![Hosted onboarding](docs/hosted-onboarding.jpg)

@@ -5,8 +5,10 @@ import { PROVIDERS, BY_ID } from "./providers";
 import { DemoFleet } from "./demo";
 import { LiveFleet } from "./fleet";
 import { renderPanel } from "./panel";
-import { showOnboarding } from "./onboarding";
+import { showOnboarding, showLocalProviders } from "./onboarding";
 import { speakFor, muted, setMuted } from "./voice";
+import { detectLocal, fetchLocal, type LocalSnapshot } from "./local";
+import { ENV_SPECS } from "./envVars";
 import { createBattlefield } from "./scene/Battlefield";
 import type { ProviderId, Unit } from "./types";
 
@@ -48,6 +50,8 @@ function select(id: string | null) {
 }
 
 let live: LiveFleet | undefined;
+let local: LocalSnapshot | undefined;
+let localTimer: number | undefined;
 function setUnits(next: Unit[]) {
   units = next;
   bf.setUnits(next);
@@ -60,13 +64,23 @@ function renderChips() {
   const counts = new Map<ProviderId, number>();
   for (const u of units) counts.set(u.provider, (counts.get(u.provider) ?? 0) + 1);
   const isDemo = !!demo;
-  const visible = isDemo ? PROVIDERS : PROVIDERS.filter((p) => settings.creds[p.id]);
+  const visible = isDemo || local ? PROVIDERS : PROVIDERS.filter((p) => settings.creds[p.id]);
   $("chips").innerHTML = visible.map((p) => {
-    const st = isDemo ? undefined : live?.status.get(p.id);
-    const badge = !st ? "" : st.state === "ok" ? `<span class="st ok">live</span>` : st.state === "loading" ? `<span class="st load">…</span>`
-      : st.state === "cors" ? `<span class="st cors" title="${p.corsNote.replace(/"/g, "'")}">needs CORS</span>` : st.state === "auth" ? `<span class="st err">bad key</span>`
-      : `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">error</span>`;
-    return `<div class="chip ${hidden.has(p.id) ? "off" : ""}" data-p="${p.id}" style="--c:${p.color}" title="${p.name}: click to show/hide"><i></i>${p.name} <span class="n">${counts.get(p.id) ?? 0}</span>${badge}</div>`;
+    let badge = "";
+    if (!isDemo && local) {
+      const st = local.providers.find((x) => x.id === p.id);
+      badge = !st || st.state === "not-configured" ? `<span class="st nc" title="Set ${ENV_SPECS[p.id].key} in .env">not configured</span>`
+        : st.state === "ok" ? `<span class="st ok">live</span>` : st.state === "loading" ? `<span class="st load">…</span>`
+        : st.state === "auth" ? `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">bad key</span>`
+        : `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">error</span>`;
+    } else if (!isDemo) {
+      const st = live?.status.get(p.id);
+      badge = !st ? "" : st.state === "ok" ? `<span class="st ok">live</span>` : st.state === "loading" ? `<span class="st load">…</span>`
+        : st.state === "cors" ? `<span class="st cors" title="${p.corsNote.replace(/"/g, "'")}">needs CORS</span>` : st.state === "auth" ? `<span class="st err">bad key</span>`
+        : `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">error</span>`;
+    }
+    const nc = !isDemo && local && local.providers.find((x) => x.id === p.id)?.state === "not-configured";
+    return `<div class="chip ${hidden.has(p.id) ? "off" : ""} ${nc ? "nc" : ""}" data-p="${p.id}" style="--c:${p.color}" title="${p.name}: click to show/hide"><i></i>${p.name} <span class="n">${counts.get(p.id) ?? 0}</span>${badge}</div>`;
   }).join("");
   $("chips").querySelectorAll<HTMLElement>(".chip").forEach((c) => c.addEventListener("click", () => {
     const id = c.dataset.p as ProviderId; hidden.has(id) ? hidden.delete(id) : hidden.add(id);
@@ -75,11 +89,11 @@ function renderChips() {
   renderEmpty(isDemo);
   const run = units.filter((u) => u.state === "running").length;
   $("totals").textContent = `${units.length} units · ${run} running`;
-  const m = $("mode"); m.textContent = isDemo ? "DEMO" : "LIVE"; m.className = "mode " + (isDemo ? "demo" : "");
+  const m = $("mode"); m.textContent = isDemo ? "DEMO" : local ? "LOCAL" : "LIVE"; m.className = "mode " + (isDemo ? "demo" : local ? "local" : "");
 }
 
 function startDemo() {
-  live?.stop(); clearInterval(demoTimer);
+  live?.stop(); clearInterval(demoTimer); clearInterval(localTimer);
   settings.demo = true;
   const seed = Number(params.get("seed") ?? 37);
   demo = new DemoFleet(seed);
@@ -87,7 +101,7 @@ function startDemo() {
   if (params.get("still") !== "1") demoTimer = window.setInterval(() => setUnits(demo!.tick()), 3500);
 }
 function startLive() {
-  clearInterval(demoTimer); demo = undefined; settings.demo = false;
+  clearInterval(demoTimer); clearInterval(localTimer); demo = undefined; settings.demo = false;
   setUnits([]);
   live = live ?? new LiveFleet(() => settings, () => { setUnits(live!.all()); });
   live.start();
@@ -95,7 +109,15 @@ function startLive() {
   void failing;
 }
 
+async function startLocal(first?: LocalSnapshot) {
+  clearInterval(demoTimer); clearInterval(localTimer); demo = undefined; live?.stop();
+  const apply = (snap: LocalSnapshot) => { local = snap; setUnits(snap.units); };
+  try { apply(first ?? (await fetchLocal())); } catch (e) { toast(`Local server: ${(e as Error).message}`, "#ff6a5c"); }
+  localTimer = window.setInterval(() => void fetchLocal().then(apply).catch(() => undefined), 5000);
+}
+
 function openProviders(canClose = true) {
+  if (local) return showLocalProviders($("modal-root"), local, { onDemo: () => startDemo(), onLive: () => void startLocal() });
   showOnboarding($("modal-root"), settings, {
     onDemo: () => startDemo(),
     onStart: () => startLive(),
@@ -105,7 +127,11 @@ function openProviders(canClose = true) {
 }
 
 $("btn-keys").addEventListener("click", () => openProviders(true));
-$("btn-refresh").addEventListener("click", () => { if (demo) setUnits(demo.tick()); else void live?.refresh(); });
+$("btn-refresh").addEventListener("click", () => {
+  if (demo) setUnits(demo.tick());
+  else if (local) void fetchLocal(true).then((snap) => { local = snap; setUnits(snap.units); }).catch((e) => toast(String(e.message), "#ff6a5c"));
+  else void live?.refresh();
+});
 $("btn-mute").addEventListener("click", () => { setMuted(!muted); $("btn-mute").textContent = muted ? "🔇" : "🔊"; });
 $("btn-mute").textContent = muted ? "🔇" : "🔊";
 addEventListener("keydown", (e) => { if (e.key === "Escape") select(null); if (e.key === "r" && !(e.target instanceof HTMLInputElement)) $("btn-refresh").click(); });
@@ -121,12 +147,14 @@ addEventListener("keydown", (e) => { if (e.key === "Escape") select(null); if (e
     }
   } catch (e) { toast(`Sign-in failed: ${(e as Error).message}`, "#ff6a5c"); }
 
-  if (params.get("demo") === "1") startDemo();
+  const localSnap = params.get("demo") === "1" ? null : await detectLocal();
+  if (localSnap) { await startLocal(localSnap); if (!localSnap.providers.some((p) => p.configured)) openProviders(true); }
+  else if (params.get("demo") === "1") startDemo();
   else if (!store.hasOnboarded()) { openProviders(false); startDemoBackdrop(); }
   else if (settings.demo) startDemo();
   else if (Object.keys(settings.creds).length) startLive();
   else { openProviders(false); startDemoBackdrop(); }
-  (window as any).__rts = { bf, get units() { return units; }, select, settings };
+  (window as any).__rts = { bf, get units() { return units; }, select, settings, get local() { return local; } };
 })();
 
 /** A live-looking demo behind the onboarding modal; doesn't flip the saved mode until the user chooses. */
@@ -139,8 +167,18 @@ function startDemoBackdrop() {
 
 function renderEmpty(isDemo: boolean) {
   let el = document.getElementById("empty");
-  if (isDemo || units.length || !live) { el?.remove(); return; }
+  if (isDemo || units.length || (!live && !local)) { el?.remove(); return; }
   if (!el) { el = document.createElement("div"); el.id = "empty"; document.body.appendChild(el); }
+  if (local) {
+    const configured = local.providers.filter((p) => p.configured);
+    const rows = configured.map((p) => `<li><i style="background:${BY_ID[p.id].color}"></i><b>${BY_ID[p.id].name}</b> ${p.state === "ok" ? "connected, no sandboxes running" : p.state === "loading" ? "checking…" : p.state === "auth" ? "key rejected: check " + ENV_SPECS[p.id].key : (p.message ?? "error")}</li>`).join("");
+    if (!el) { el = document.createElement("div"); el.id = "empty"; document.body.appendChild(el); }
+    el.innerHTML = `<h2>${configured.length ? "The battlefield is quiet…" : "No keys found"}</h2><p>${configured.length ? "No running sandboxes at the configured providers." : "Add keys to <code>.env</code> next to where you started Simbox (see <code>.env.example</code>), then restart."}</p><ul>${rows}</ul><div class="actions"><button id="e-keys" class="primary">🔑 Providers</button><button id="e-demo">▶ Demo mode</button></div>`;
+    el.querySelector("#e-keys")!.addEventListener("click", () => openProviders(true));
+    el.querySelector("#e-demo")!.addEventListener("click", startDemo);
+    return;
+  }
+  if (!live) return;
   const rows = [...live.status.entries()].map(([id, st]) => {
     const p = BY_ID[id];
     const txt = st.state === "ok" ? "connected, no sandboxes running" : st.state === "loading" ? "checking…" : st.state === "auth" ? "key rejected (401/403): check the key"

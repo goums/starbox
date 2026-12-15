@@ -3,8 +3,11 @@ import { startOAuth } from "./oauth";
 import * as store from "./store";
 import type { Settings } from "./store";
 import type { ProviderId } from "./types";
+import { ENV_SPECS } from "./envVars";
+import type { LocalSnapshot } from "./local";
 
 export const REPO_URL = "https://github.com/goums/simbox";
+export const LOCAL_CMD = "npx github:goums/simbox";
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
 export interface OnboardingHooks { onDemo(): void; onStart(): void; onClose(): void; toast(msg: string, color?: string): void; }
@@ -16,6 +19,8 @@ export function showOnboarding(root: HTMLElement, settings: Settings, hooks: Onb
     <div class="overlay"><div class="modal" role="dialog" aria-label="Providers and keys">
       <h1>⚔️ SANDBOX RTS</h1>
       <p class="lead">Every sandbox you run, as an army on a battlefield. Pick your providers, or just watch a demo war.</p>
+      <div class="localbox"><div><b>Want all 13 providers?</b> Run Simbox locally: it reads keys from a <code>.env</code> file, calls every provider from your machine (no CORS limits) and the keys never reach the browser.
+        <div class="cmd"><code id="ob-cmd">${LOCAL_CMD}</code><button id="ob-copy">Copy</button></div></div></div>
       <div class="disclaimer" id="disclaimer">
         <b>Frontend only.</b> This page is a static site on GitHub Pages: there is <b>no backend, no proxy and no analytics</b>.
         Your keys are stored <b>only in this browser's localStorage</b> and are sent <b>only to each provider's own API</b>, straight from your browser.
@@ -51,6 +56,7 @@ export function showOnboarding(root: HTMLElement, settings: Settings, hooks: Onb
       </details>
     </div></div>`;
 
+    root.querySelector("#ob-copy")!.addEventListener("click", () => { void navigator.clipboard?.writeText(LOCAL_CMD); hooks.toast("Copied: " + LOCAL_CMD); });
     root.querySelector("#ob-demo")!.addEventListener("click", () => { settings.demo = true; store.save(settings); hooks.onDemo(); root.innerHTML = ""; });
     root.querySelector("#ob-start")?.addEventListener("click", () => { settings.demo = false; store.save(settings); hooks.onStart(); root.innerHTML = ""; });
     root.querySelector("#ob-close")?.addEventListener("click", () => { store.save(settings); hooks.onClose(); root.innerHTML = ""; });
@@ -87,4 +93,24 @@ export function showOnboarding(root: HTMLElement, settings: Settings, hooks: Onb
     root.querySelector<HTMLInputElement>("#ob-poll")!.addEventListener("change", (e) => { settings.pollSeconds = Math.max(5, Number((e.target as HTMLInputElement).value) || 20); store.save(settings); });
   };
   render();
+}
+
+export function showLocalProviders(root: HTMLElement, snap: LocalSnapshot, hooks: { onDemo(): void; onLive(): void }) {
+  const stateText = (st?: { state: string; message?: string }) => !st || st.state === "not-configured" ? `<span class="cors-badge needs">not configured</span>`
+    : st.state === "ok" ? `<span class="cors-badge ok">live</span>` : st.state === "loading" ? `<span class="cors-badge needs">…</span>`
+    : st.state === "auth" ? `<span class="cors-badge needs" style="background:#6b1f1a;color:#ffb4ac">key rejected</span>` : `<span class="cors-badge needs" style="background:#6b1f1a;color:#ffb4ac">error</span>`;
+  root.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Providers">
+    <h1>⚔️ LOCAL SERVER</h1>
+    <p class="lead">Keys live in the <code>.env</code> file next to where you started Simbox. They are read by the local Node server and never sent to this page.</p>
+    <div class="actions"><button class="primary" id="lp-close">Back to the battlefield</button><button id="lp-demo">▶ Demo mode</button><button id="lp-live">📡 Live fleet</button></div>
+    <div class="grid">${PROVIDERS.map((p) => {
+      const st = snap.providers.find((x) => x.id === p.id);
+      const spec = ENV_SPECS[p.id];
+      return `<div class="card ${st?.configured ? "saved" : ""}" style="--c:${p.color}"><header><span style="font-size:20px">${p.unitEmoji}</span><b>${esc(p.name)}</b>${stateText(st)}</header>
+        <div class="note">${st?.configured ? `${st.count} sandbox${st.count === 1 ? "" : "es"}${st.message ? " · " + esc(st.message) : ""}` : `Add <code>${esc(spec.key)}=…</code> to .env and restart`}</div>
+        <div class="links"><a href="${p.docsUrl}" target="_blank" rel="noopener">API docs</a>${p.keysUrl ? `<a href="${p.keysUrl}" target="_blank" rel="noopener">Get a key</a>` : ""}</div></div>`;
+    }).join("")}</div></div></div>`;
+  root.querySelector("#lp-close")!.addEventListener("click", () => { root.innerHTML = ""; });
+  root.querySelector("#lp-demo")!.addEventListener("click", () => { hooks.onDemo(); root.innerHTML = ""; });
+  root.querySelector("#lp-live")!.addEventListener("click", () => { hooks.onLive(); root.innerHTML = ""; });
 }

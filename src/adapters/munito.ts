@@ -26,6 +26,7 @@ export const munitoAdapter: ProviderAdapter = {
         if (after) url.searchParams.set("after", after);
         const response = await pfetch(url, { headers: { Authorization: `Bearer ${creds.token}` }, signal });
         if (response.status === 401 || response.status === 403) throw new ProviderError("Munito authentication failed", "auth", response.status);
+        if (response.status === 404) throw new ProviderError("Munito answered 404: it does this for an unknown key, so check the key", "auth", 404);
         if (!response.ok) throw new ProviderError(`Munito HTTP ${response.status}`, "http", response.status);
         const page = await response.json() as { data?: Sandbox[]; has_more?: boolean };
         const rows = page.data ?? [];

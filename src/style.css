@@ -83,3 +83,10 @@ details.adv { margin-top:10px; } details.adv summary { cursor:pointer; color:var
 #empty li b { color:var(--ink); } #empty .actions { justify-content:center; }
 .card { align-self:start; }
 @media (max-width:640px) { #help, #totals { display:none; } #hud { padding:6px 8px; gap:6px; } .brand { letter-spacing:.06em; font-size:12px; } .hud-btns button { padding:5px 9px; } }
+
+.localbox { border:1px solid #3a7bd5; background:#12264466; border-radius:8px; padding:10px 14px; margin-bottom:10px; font-size:13px; }
+.localbox .cmd { display:flex; gap:8px; margin-top:6px; align-items:center; }
+.localbox .cmd code { flex:1; background:#05060acc; padding:6px 10px; border-radius:5px; font-size:14px; color:#9fe0ff; user-select:all; }
+.mode.local { color:#9dffae; border-color:#3c8a4a; }
+.chip.nc { opacity:.55; } .chip .st.nc { color:var(--dim); }
+code { background:#0006; padding:1px 5px; border-radius:4px; }
