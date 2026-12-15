@@ -8,6 +8,7 @@ import { LiveFleet } from "./fleet";
 import { renderPanel, renderSummary } from "./panel";
 import { commandCard } from "./ui/commands";
 import { showOnboarding, showLocalProviders } from "./onboarding";
+import { embedded } from "./config";
 import { speakFor, muted, setMuted } from "./voice";
 import { detectLocal, fetchLocal, type LocalSnapshot } from "./local";
 import { ENV_SPECS } from "./envVars";
@@ -30,6 +31,7 @@ let selectedId: string | null = null;
 let hidden = new Set<ProviderId>();
 let demo: DemoFleet | undefined;
 let demoTimer: number | undefined;
+let embeddedError = "";
 
 function toast(msg: string, color = "#e6c36a") {
   const t = document.createElement("div"); t.className = "toast"; t.style.setProperty("--c", color); t.textContent = msg;
@@ -159,7 +161,7 @@ function renderChips() {
   sb.setAttribute("aria-label", stoppedLabel);
   sb.querySelector("small")!.textContent = stoppedTotal || unknown ? `${showStopped ? "" : "+"}${stoppedTotal}${unknown ? "+" : ""}` : "";
   sb.title = `${stoppedLabel} (T) · Up to ${STOPPED_CAP} newest stopped units per provider, ${SCENE_CAP} total slots`;
-  const m = $("mode"); m.textContent = isDemo ? "DEMO" : local ? "LOCAL" : "LIVE"; m.className = "mode " + (isDemo ? "demo" : local ? "local" : "");
+  const m = $("mode"); m.textContent = isDemo ? "DEMO" : local && !embedded ? "LOCAL" : "LIVE"; m.className = "mode " + (isDemo ? "demo" : local ? "local" : "");
 }
 
 function startDemo() {
@@ -182,11 +184,14 @@ function startLive() {
 async function startLocal(first?: LocalSnapshot) {
   clearInterval(demoTimer); clearInterval(localTimer); demo = undefined; live?.stop();
   const apply = (snap: LocalSnapshot) => { local = snap; setUnits(snap.units, snapshotExtra(snap)); };
-  try { apply(first && !showStopped ? first : await fetchLocal(false, showStopped)); } catch (e) { toast(`Local server: ${(e as Error).message}`, "#ff6a5c"); }
-  localTimer = window.setInterval(() => void fetchLocal(false, showStopped).then(apply).catch(() => undefined), 5000);
+  const fail = (e: Error) => { embeddedError = e.message; renderEmpty(false); };
+  try { apply(first && !showStopped ? first : await fetchLocal(false, showStopped)); embeddedError = ""; }
+  catch (e) { if (embedded) fail(e as Error); else toast(`Local server: ${(e as Error).message}`, "#ff6a5c"); }
+  localTimer = window.setInterval(() => void fetchLocal(false, showStopped).then((s) => { embeddedError = ""; apply(s); }).catch((e) => { if (embedded) fail(e); }), 5000);
 }
 
 function openProviders(canClose = true) {
+  if (embedded) return;
   if (local) return showLocalProviders($("modal-root"), local, { onDemo: () => startDemo(), onLive: () => void startLocal() });
   showOnboarding($("modal-root"), settings, {
     onDemo: () => startDemo(),
@@ -242,8 +247,10 @@ renderMute();
     }
   } catch (e) { toast(`Sign-in failed: ${(e as Error).message}`, "#ff6a5c"); }
 
+  if (embedded) document.body.classList.add("embedded");
   const localSnap = params.get("demo") === "1" ? null : await detectLocal();
-  if (localSnap) { await startLocal(localSnap); if (!localSnap.providers.some((p) => p.configured)) openProviders(true); }
+  if (embedded && params.get("demo") !== "1") { await startLocal(localSnap ?? undefined); }
+  else if (localSnap) { await startLocal(localSnap); if (!localSnap.providers.some((p) => p.configured)) openProviders(true); }
   else if (params.get("demo") === "1") startDemo();
   else if (!store.hasOnboarded()) { openProviders(false); startDemoBackdrop(); }
   else if (settings.demo) startDemo();
@@ -262,6 +269,11 @@ function startDemoBackdrop() {
 
 function renderEmpty(isDemo: boolean) {
   let el = document.getElementById("empty");
+  if (embedded && !isDemo && !local && !units.length) {
+    if (!el) { el = document.createElement("div"); el.id = "empty"; document.body.appendChild(el); }
+    el.innerHTML = `<h2>${embeddedError ? "Fleet unavailable" : "Loading fleet…"}</h2><p>${embeddedError ? "The fleet API did not answer: " + embeddedError.replace(/[<>&]/g, "") : "Waiting for the host app's fleet API."}</p>`;
+    return;
+  }
   if (isDemo || units.length || (!live && !local)) { el?.remove(); return; }
   if (!el) { el = document.createElement("div"); el.id = "empty"; document.body.appendChild(el); }
   if (local) {

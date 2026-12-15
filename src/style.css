@@ -283,3 +283,5 @@ dialog #hotkeys dd { color:var(--cyan); }
   #commands kbd { font-size:8px; }
   #commands small { bottom:0; font-size:8px; }
 }
+
+.embedded #btn-keys, .embedded #e-keys, .embedded #e-demo { display:none; }

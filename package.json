@@ -3,11 +3,28 @@
   "private": false,
   "version": "0.2.0",
   "type": "module",
+  "main": "./dist-server/lib.mjs",
+  "types": "./dist-server/types/server/lib.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist-server/types/server/lib.d.ts",
+      "import": "./dist-server/lib.mjs",
+      "default": "./dist-server/lib.mjs"
+    },
+    "./server": {
+      "types": "./dist-server/types/server/lib.d.ts",
+      "import": "./dist-server/lib.mjs",
+      "default": "./dist-server/lib.mjs"
+    },
+    "./frontend": "./dist/index.html",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build && npm run build:server",
-    "build:server": "vite build --config vite.server.config.ts",
-    "prepare": "vite build && vite build --config vite.server.config.ts",
+    "build:server": "vite build --config vite.server.config.ts && tsc -p tsconfig.lib.json",
+    "prepare": "vite build && npm run build:server",
     "start": "node bin/simbox.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",

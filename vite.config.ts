@@ -1,2 +1,2 @@
 import { defineConfig } from "vite";
-export default defineConfig({ base: "./", build: { chunkSizeWarningLimit: 1500 } });
+export default defineConfig({ base: process.env.SIMBOX_BASE || "./", build: { chunkSizeWarningLimit: 1500 } });

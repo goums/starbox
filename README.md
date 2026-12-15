@@ -56,6 +56,66 @@ npx github:goums/simbox --host 0.0.0.0 --allow-host my-preview.example.com
 - `--host <addr>` (or `SIMBOX_HOST`) changes the bind address. A non-loopback address is refused unless at least one allowed host is set.
 - There is **no login screen**: anyone who can reach the proxied URL sees your fleet (names, states, regions; never your keys). Keep the proxy private (SSO/IP allowlist) and use read-only keys.
 
+## Embedding
+
+Simbox can live inside another app's admin area: your backend keeps the provider keys, the browser only ever sees the normalised fleet JSON.
+
+```bash
+npm i github:goums/simbox#<commit-sha>      # no npm publish; builds on install (needs Node 20+)
+```
+
+**Server side** (`simbox/server`, ESM, typed):
+
+| Export | What it does |
+|---|---|
+| `createNodeHandler(keys, opts?)` | `(req, res, next?)` handler for Express/Connect/plain `http`; calls `next()` for other paths |
+| `createFleetHandler(keys, opts?)` | Fetch-API handler `(Request) => Promise<Response>` for Hono, Bun, Deno, Next route handlers |
+| `getFleet(keys, { includeStopped? })` | framework-agnostic one-shot: lists every configured provider once and returns the snapshot |
+| `createFleetService(keys, opts?)` | polling service with `snapshot(stopped?)`, `refresh(full?)`, `close()` |
+| `indexHtml({ basePath?, apiUrl?, mode? })` / `injectConfig(html, cfg)` | the built `index.html` with `window.SIMBOX_CONFIG` (and an optional `<base>`) injected |
+| `frontendDir` | absolute path of the built frontend (`index.html` + `assets/`) for your static middleware |
+
+`keys` is an object by provider id (`{ boat: "…", lizard: { key: "…", projectId: "…" }, depot: { key: "…", orgId: "…" } }`), and/or the `.env` variable names (`BOAT_API_KEY`, `LIZARD_PROJECT_ID`, …). The handlers serve `GET …/fleet[?stopped=1]` and `POST …/refresh[?full=1]`, match on the last path segment (so any mount prefix works), cache the snapshot and poll in the background (`pollSeconds`, default 15) after the first request. Call `.close()` on shutdown.
+
+```js
+// Express
+import express from "express";
+import { createNodeHandler, indexHtml, frontendDir } from "simbox/server";
+
+const app = express();
+app.use("/admin/simbox", requireAdmin);                       // YOUR auth, first
+app.use("/admin/simbox/api", createNodeHandler({ boat: process.env.BOAT_API_KEY, briq: process.env.BRIQ_API_KEY }));
+app.get(["/admin/simbox", "/admin/simbox/"], (_req, res) => res.type("html").send(indexHtml({ basePath: "/admin/simbox" })));
+app.use("/admin/simbox", express.static(frontendDir, { index: false }));
+```
+
+```js
+// Hono (Node adapter shown; the handler itself is runtime-agnostic)
+import { Hono } from "hono";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { createFleetHandler, indexHtml } from "simbox/server";
+
+const app = new Hono();
+const fleet = createFleetHandler({ boat: process.env.BOAT_API_KEY });
+app.use("/admin/simbox/*", requireAdmin);                     // YOUR auth, first
+app.all("/admin/simbox/api/*", (c) => fleet(c.req.raw));
+app.get("/admin/simbox", (c) => c.html(indexHtml({ basePath: "/admin/simbox" })));
+app.use("/admin/simbox/assets/*", serveStatic({ root: "./node_modules/simbox/dist", rewriteRequestPath: (p) => p.replace("/admin/simbox", "") }));
+```
+
+**Frontend** configuration, at runtime (`window.SIMBOX_CONFIG`, which `indexHtml()` injects) or at build time:
+
+| Runtime key | Build-time env | Meaning |
+|---|---|---|
+| `mode: "embedded"` | `VITE_SIMBOX_MODE=embedded` | no onboarding or keys screen; the fleet always comes from the API; failures show a "Fleet unavailable" state and retry every 5 s |
+| `apiUrl` | `VITE_SIMBOX_API_URL` | base of the fleet API (default `./api`, relative to the page or `<base>`) |
+| `headers`, `credentials` | | extra request headers / send cookies for a cross-origin API (same-origin is simplest) |
+| | `SIMBOX_BASE` | asset base path for `vite build` (default `./`, which already works under any path when the page URL is `…/simbox/` or you inject `<base>`) |
+
+To build your own copy of the frontend: `SIMBOX_BASE=/admin/simbox/ VITE_SIMBOX_MODE=embedded VITE_SIMBOX_API_URL=/admin/simbox/api npm run build`.
+
+> **The host app must put Simbox behind its own authentication.** The handlers do no auth, check no Host/Origin and send no CORS headers; the fleet JSON (sandbox names, states, regions, projects) is only as private as the route you mount them on. Keys stay in your server process and never reach the browser; use read-only keys.
+
 ## What you get
 
 - One unit model per provider (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…), scaled by vCPU/RAM.

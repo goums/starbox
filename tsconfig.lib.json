@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "declaration": true, "emitDeclarationOnly": true, "outDir": "dist-server/types", "rootDir": ".", "types": ["node"], "lib": ["ES2022", "DOM"] },
+  "include": ["server/lib.ts"]
+}

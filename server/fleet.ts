@@ -42,7 +42,7 @@ export class ServerFleet {
 
   configuredIds(): ProviderId[] { return PROVIDER_ORDER.filter((id) => !!credsFromEnv(id, this.env)); }
 
-  start() { void this.refresh(); this.timer = setInterval(() => void this.refresh(), this.pollSeconds * 1000); this.timer.unref?.(); }
+  start(immediate = true) { if (immediate) void this.refresh(); this.timer = setInterval(() => void this.refresh(), this.pollSeconds * 1000); this.timer.unref?.(); }
   stop() { if (this.timer) clearInterval(this.timer); }
 
   refresh(forceFull = false): Promise<void> {
