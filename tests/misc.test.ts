@@ -5,6 +5,7 @@ import { ENV_SPECS, credsFromEnv } from "../src/envVars";
 import { parseEnv } from "../server/env";
 import { inferProjects } from "../src/projects";
 import type { Unit } from "../src/types";
+import { shapeOf, firstItem } from "../server/inspect";
 
 test(".env.example lists every provider variable", () => {
   const text = readFileSync(new URL("../.env.example", import.meta.url), "utf8");
@@ -29,4 +30,30 @@ test("inferProjects groups shared name prefixes only", () => {
   const mk = (name: string, project?: string): Unit => ({ id: name, provider: "boat", providerId: name, name, state: "running", project });
   const out = inferProjects([mk("api-1"), mk("api-2"), mk("solo-1"), mk("x", "labelled")]);
   assert.deepEqual(out.map((u) => u.project), ["api", "api", undefined, "labelled"]);
+});
+
+test("inspect: shapes carry keys and types only, never values", () => {
+  const body = { object: "list", data: [{ id: "secret-id-123", status: "running", vcpus: 2, ended_at: null, metadata: { token: "s3cr3t" }, tags: [] }], has_more: false };
+  const f = firstItem(body)!;
+  assert.equal(f.path, "data[0]");
+  const out = JSON.stringify(shapeOf(f.item));
+  assert.deepEqual(JSON.parse(out), { id: "string", status: "string", vcpus: "number", ended_at: "null", metadata: { token: "string" }, tags: "[] (empty)" });
+  assert.ok(!out.includes("secret") && !out.includes("s3cr3t"));
+  assert.deepEqual(f.envelope, { object: "string", has_more: "boolean" });
+  assert.equal(firstItem([{ a: 1 }])!.path, "[0]");
+  assert.equal(firstItem([]), undefined);
+});
+
+test("inspectAll prints the raw first item shape without any values", async () => {
+  const { inspectAll } = await import("../server/inspect");
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ briqs: [{ id: "very-secret-briq-id", name: "n", state: "running", stack: "shop", size: 3 }], nextCursor: null }), { status: 200 })) as typeof fetch;
+  const lines: string[] = [];
+  try { await inspectAll({ BRIQ_API_KEY: "key_abcdef123456" }, (s) => lines.push(s)); } finally { globalThis.fetch = realFetch; }
+  const out = lines.join("\n");
+  assert.match(out, /"firstRawItemShape"/);
+  assert.match(out, /"listItemPath": "briqs\[0\]"/);
+  assert.match(out, /"stack": "string"/);
+  assert.ok(!out.includes("very-secret-briq-id") && !out.includes("key_abcdef123456"));
+  assert.match(out, /"rawStates"/);
 });

@@ -22,6 +22,7 @@ export const boatAdapter: ProviderAdapter = {
         url.searchParams.set("limit", "100");
         if (cursor) url.searchParams.set("cursor", cursor);
         const response = await pfetch(url, { headers: { Authorization: `Bearer ${creds.token}` }, signal });
+        if (response.status === 403) throw new ProviderError("Boat key not allowed to list sandboxes (CI-scoped key?)", "auth", 403);
         if (!response.ok) throw new ProviderError(`Boat HTTP ${response.status}`, response.status === 401 || response.status === 403 ? "auth" : "http", response.status);
         const page = await response.json() as { sandboxes?: Array<Record<string, unknown>>; pageInfo?: { nextCursor?: string | null; hasMore?: boolean } };
         for (const row of page.sandboxes ?? []) {

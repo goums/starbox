@@ -1,48 +1,64 @@
 import { pfetch } from "../net";
-import type { Credentials, ProviderAdapter, Unit, UnitState } from "../types";
+import type { Credentials, ListOptions, ProviderAdapter, Unit, UnitState } from "../types";
 import { ProviderError } from "../types";
+import { num, strings, toIso } from "./util";
+
+const ACTIVE_STATES = ["running", "paused"];
 
 const normalizeState = (raw: string): UnitState => {
   if (raw === "running") return "running";
-  if (raw === "stopped") return "stopped";
+  if (raw === "paused") return "sleeping";
+  if (raw === "stopped" || raw === "destroyed") return "stopped";
   if (raw === "destroying") return "stopping";
-  if (["failed", "interrupted"].includes(raw)) return "error";
-  if (raw === "destroyed") return "stopped";
+  if (raw === "failed" || raw === "interrupted") return "error";
   return "deploying";
 };
 
+/** The wire format is snake_case (the official SDK adds camelCase aliases); accept both. */
+const pick = (row: Record<string, unknown>, snake: string, camel: string) => row[snake] ?? row[camel];
+
 export const runcloudAdapter: ProviderAdapter = {
   id: "runcloud",
-  async list(creds: Credentials, signal?: AbortSignal): Promise<Unit[]> {
+  activeFilter: true,
+  async list(creds: Credentials, signal?: AbortSignal, opts?: ListOptions): Promise<Unit[]> {
     const units: Unit[] = [];
-    let cursor: string | undefined;
     try {
-      do {
-        const url = new URL("https://api.run.cloud/run-cloud/sandboxes");
-        url.searchParams.set("limit", "200");
-        if (cursor) url.searchParams.set("cursor", cursor);
-        const response = await pfetch(url, { headers: { Authorization: `Bearer ${creds.token}` }, signal });
-        if (!response.ok) throw new ProviderError(`run.cloud HTTP ${response.status}`, response.status === 401 || response.status === 403 ? "auth" : "http", response.status);
-        const page = await response.json() as { items?: Array<Record<string, unknown>>; nextCursor?: string | null };
-        for (const row of page.items ?? []) {
-          if (typeof row.id !== "string") continue;
-          const providerId = row.id;
-          const raw = String(row.state ?? "unknown");
-          const project = typeof row.projectId === "string" ? row.projectId : typeof row.workspaceId === "string" ? row.workspaceId : undefined;
-          units.push({
-            id: `runcloud:${providerId}`, provider: "runcloud", providerId,
-            name: String(row.name ?? providerId), state: normalizeState(raw), rawState: raw,
-            ...(typeof row.milliCpu === "number" && { vcpu: row.milliCpu / 1000 }),
-            ...(typeof row.memMb === "number" && { memGb: row.memMb / 1024 }),
-            ...(typeof row.diskGb === "number" && { diskGb: row.diskGb }),
-            ...(typeof row.region === "string" && { region: row.region }),
-            ...(typeof row.createdAt === "string" && { createdAt: row.createdAt }),
-            ...(project && { project, projectSource: "projectId/workspaceId" }),
-            metadata: Object.fromEntries(Object.entries(row).filter(([k, v]) => ["labels", "tags", "repo", "last_error"].includes(k) && v != null).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])),
-          });
-        }
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
+      for (const filter of opts?.activeOnly ? ACTIVE_STATES : [undefined]) {
+        let cursor: string | undefined;
+        do {
+          const url = new URL("https://api.run.cloud/run-cloud/sandboxes");
+          url.searchParams.set("limit", "200");
+          if (filter) url.searchParams.set("state", filter);
+          if (cursor) url.searchParams.set("cursor", cursor);
+          const response = await pfetch(url, { headers: { Authorization: `Bearer ${creds.token}` }, signal });
+          if (!response.ok) throw new ProviderError(`run.cloud HTTP ${response.status}`, response.status === 401 || response.status === 403 ? "auth" : "http", response.status);
+          const page = await response.json() as { items?: Array<Record<string, unknown>>; nextCursor?: string | null };
+          for (const row of page.items ?? []) {
+            if (typeof row.id !== "string") continue;
+            const providerId = row.id;
+            const raw = String(row.state ?? "unknown");
+            const destroyed = pick(row, "destroyed_at", "destroyedAt");
+            const tags = strings(row.tags);
+            const fleet = typeof row.fleet_group === "string" && row.fleet_group ? row.fleet_group : undefined;
+            const projectKey = tags.project ? ["tags.project", tags.project] : tags.repo ? ["tags.repo", tags.repo] : fleet ? ["fleet_group", fleet] : undefined;
+            const milli = num(pick(row, "milli_cpu", "milliCpu"));
+            const memMb = num(pick(row, "mem_mb", "memMb"));
+            const diskMb = num(pick(row, "disk_mb", "diskMb"));
+            units.push({
+              id: `runcloud:${providerId}`, provider: "runcloud", providerId,
+              name: String(row.name ?? providerId), state: destroyed && normalizeState(raw) !== "stopped" ? "stopped" : normalizeState(raw), rawState: raw,
+              vcpu: milli === undefined ? undefined : milli / 1000,
+              memGb: memMb === undefined ? undefined : memMb / 1024,
+              diskGb: diskMb === undefined ? undefined : diskMb / 1024,
+              region: typeof row.region === "string" ? row.region : undefined,
+              createdAt: toIso(pick(row, "created_at", "createdAt")),
+              project: projectKey?.[1], projectSource: projectKey?.[0],
+              metadata: { ...tags, ...(typeof row.image === "string" ? { image: row.image } : {}), ...(typeof pick(row, "size_class", "sizeClass") === "string" ? { size_class: String(pick(row, "size_class", "sizeClass")) } : {}), ...(fleet ? { fleet_group: fleet } : {}) },
+            });
+          }
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor);
+      }
       return units;
     } catch (error) {
       if (error instanceof ProviderError) throw error;

@@ -37,10 +37,17 @@ export interface Credentials {
   extra?: Record<string, string>;
 }
 
+export interface ListOptions {
+  /** Ask the provider API to skip stopped/terminated sandboxes when it supports a server-side state filter. Adapters without one return everything. */
+  activeOnly?: boolean;
+}
+
 export interface ProviderAdapter {
   id: ProviderId;
-  /** Lists every currently existing sandbox for the account. Throws ProviderError on failure. */
-  list(creds: Credentials, signal?: AbortSignal): Promise<Unit[]>;
+  /** True when `list(..., {activeOnly: true})` really filters server-side (cheaper than listing everything). */
+  activeFilter?: boolean;
+  /** Lists the account's sandboxes. Throws ProviderError on failure. */
+  list(creds: Credentials, signal?: AbortSignal, opts?: ListOptions): Promise<Unit[]>;
 }
 
 export class ProviderError extends Error {

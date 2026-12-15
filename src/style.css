@@ -90,3 +90,6 @@ details.adv { margin-top:10px; } details.adv summary { cursor:pointer; color:var
 .mode.local { color:#9dffae; border-color:#3c8a4a; }
 .chip.nc { opacity:.55; } .chip .st.nc { color:var(--dim); }
 code { background:#0006; padding:1px 5px; border-radius:4px; }
+
+#btn-stopped { font-size:12px; padding:4px 10px; border-color:#6a6a7a; color:#cfd3e6; } #btn-stopped.on { border-color:var(--gold); color:var(--gold); }
+.chip.summary { cursor:default; }

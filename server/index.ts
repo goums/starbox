@@ -5,14 +5,15 @@ import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnvFile } from "./env";
 import { ServerFleet } from "./fleet";
+import { inspectAll } from "./inspect";
 
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".map": "application/json", ".woff2": "font/woff2" };
 
-export interface AppOptions { env: Record<string, string | undefined>; staticDir?: string; pollSeconds?: number; version?: string }
+export interface AppOptions { env: Record<string, string | undefined>; staticDir?: string; pollSeconds?: number; fullPollSeconds?: number; version?: string }
 
 /** Local-only HTTP handler: JSON fleet endpoint + static frontend. Sends NO CORS headers; checks Host to stop DNS rebinding. */
 export function createApp(opts: AppOptions) {
-  const fleet = new ServerFleet(opts.env, opts.pollSeconds ?? 15, opts.version ?? "0");
+  const fleet = new ServerFleet(opts.env, opts.pollSeconds ?? 15, opts.version ?? "0", opts.fullPollSeconds ?? 300);
   const staticDir = opts.staticDir ? resolve(opts.staticDir) : undefined;
   let port = 0;
   const handler: Parameters<typeof createServer>[1] = async (req, res) => {
@@ -25,8 +26,8 @@ export function createApp(opts: AppOptions) {
     const origin = req.headers.origin;
     if (origin && origin !== `http://${req.headers.host}`) return send(403, "Forbidden origin");
     const url = new URL(req.url ?? "/", `http://${host}`);
-    if (url.pathname === "/api/fleet" && req.method === "GET") return send(200, JSON.stringify(fleet.snapshot()), "application/json");
-    if (url.pathname === "/api/refresh" && req.method === "POST") { await fleet.refresh(); return send(200, JSON.stringify(fleet.snapshot()), "application/json"); }
+    if (url.pathname === "/api/fleet" && req.method === "GET") return send(200, JSON.stringify(fleet.snapshot(url.searchParams.get("stopped") === "1")), "application/json");
+    if (url.pathname === "/api/refresh" && req.method === "POST") { await fleet.refresh(url.searchParams.get("full") === "1"); return send(200, JSON.stringify(fleet.snapshot(url.searchParams.get("stopped") === "1")), "application/json"); }
     if (url.pathname.startsWith("/api/")) return send(404, "Not found");
     if (req.method !== "GET" && req.method !== "HEAD") return send(405, "Method not allowed");
     if (!staticDir) return send(404, "No frontend build found");
@@ -68,15 +69,17 @@ export async function main(argv = process.argv.slice(2)) {
   const flag = (n: string) => argv.includes(n);
   const val = (n: string) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   if (flag("--help") || flag("-h")) {
-    console.log("simbox: your running sandboxes as a 3D RTS battlefield (local-first)\n\nUsage: simbox [--port N] [--env FILE] [--no-open]\n\nReads API keys from ./.env (see .env.example). Binds 127.0.0.1 only; keys never reach the browser.");
+    console.log("simbox: your running sandboxes as a 3D RTS battlefield (local-first)\n\nUsage: simbox [--port N] [--env FILE] [--no-open] [--inspect]\n\n  --inspect   call each configured provider once and print the redacted shape (keys and types, no values) of its first raw list item, then exit\n\nReads API keys from ./.env (see .env.example). Binds 127.0.0.1 only; keys never reach the browser.");
     return;
   }
   const envPath = resolve(val("--env") ?? ".env");
   const fileEnv = loadEnvFile(envPath);
   const env = { ...fileEnv, ...process.env };
+  if (flag("--inspect")) { await inspectAll(env); return; }
   const pkg = JSON.parse(await readFile(join(here, "..", "package.json"), "utf8").catch(() => "{}")) as { version?: string };
   const pollSeconds = Math.max(5, Number(env.SIMBOX_POLL_SECONDS) || 15);
-  const app = createApp({ env, staticDir: join(here, "..", "dist"), pollSeconds, version: pkg.version ?? "0" });
+  const fullPollSeconds = Math.max(30, Number(env.SIMBOX_FULL_POLL_SECONDS) || 300);
+  const app = createApp({ env, staticDir: join(here, "..", "dist"), pollSeconds, fullPollSeconds, version: pkg.version ?? "0" });
   const explicit = val("--port") ?? env.SIMBOX_PORT;
   const port = await app.listen(explicit ? Number(explicit) : 1420, !!explicit);
   const configured = app.fleet.configuredIds();

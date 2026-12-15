@@ -5,7 +5,7 @@ import { ProviderError } from "./types";
 import type { Settings } from "./store";
 import { inferProjects } from "./projects";
 
-export type ProviderStatus = { state: "idle" | "loading" | "ok" | "auth" | "cors" | "error"; message?: string; count: number; at?: number };
+export type ProviderStatus = { state: "idle" | "loading" | "ok" | "auth" | "forbidden" | "cors" | "error"; message?: string; count: number; at?: number };
 
 export class LiveFleet {
   status = new Map<ProviderId, ProviderStatus>();
@@ -35,7 +35,7 @@ export class LiveFleet {
       } catch (e) {
         if (ctl.signal.aborted) return;
         const pe = e as ProviderError;
-        this.status.set(id, { state: pe.kind === "auth" ? "auth" : pe.kind === "cors" ? "cors" : "error", message: pe.message, count: this.units.get(id)?.length ?? 0, at: Date.now() });
+        this.status.set(id, { state: pe.status === 403 ? "forbidden" : pe.kind === "auth" ? "auth" : pe.kind === "cors" ? "cors" : "error", message: pe.message, count: this.units.get(id)?.length ?? 0, at: Date.now() });
       }
       this.onUpdate();
     }));

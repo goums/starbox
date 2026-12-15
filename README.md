@@ -22,7 +22,11 @@ Every sandbox/VM you have running, across 13 sandbox providers, as units on a 3D
    or, from a clone: `git clone https://github.com/goums/simbox && cd simbox && pnpm i && pnpm start` (put `.env` in the repo folder, or use `--env path/to/.env`).
 3. **Done.** Your browser opens http://127.0.0.1:1420. Providers without a key show as *not configured*; a wrong key shows *bad key* without breaking the others.
 
-Options: `--port N` (or `SIMBOX_PORT`, default 1420, falls back to the next free port), `--env FILE`, `--no-open` (or `SIMBOX_OPEN=0`), `SIMBOX_POLL_SECONDS` (default 15).
+Simbox shows **currently existing** sandboxes: stopped/terminated ones are hidden and counted in a **"+N stopped"** button in the top bar (click to reveal up to 150 of the newest per provider; the rest are counted but not drawn, so a 3,000-sandbox account stays smooth). Where a provider API can filter by state (munito, run.cloud) only live sandboxes are fetched every poll; the full list is refreshed every 5 minutes for the counter.
+
+Options: `--port N` (or `SIMBOX_PORT`, default 1420, falls back to the next free port), `--env FILE`, `--no-open` (or `SIMBOX_OPEN=0`), `SIMBOX_POLL_SECONDS` (default 15), `SIMBOX_FULL_POLL_SECONDS` (default 300).
+
+**Debugging a provider:** `npx github:goums/simbox --inspect` calls each configured provider once and prints the redacted shape of its first raw list item (field names and value types only, no values) plus how well the fields mapped, then exits. Paste that output into an issue when a provider shows the wrong sizes or no project grouping.
 
 ![Local mode with dummy keys](docs/local-dummy-keys.jpg)
 

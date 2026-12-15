@@ -1,6 +1,7 @@
 import { pfetch } from "../net";
 import type { Credentials, ProviderAdapter, Unit } from "../types";
 import { ProviderError } from "../types";
+import { num, toIso } from "./util";
 
 export const orbleAdapter: ProviderAdapter = {
   id: "orble",
@@ -31,16 +32,18 @@ export const orbleAdapter: ProviderAdapter = {
       const size = String(box.size ?? "");
       const specs: Record<string, [number, number]> = { micro: [1, 2], s: [2, 4], m: [4, 8], l: [8, 16] };
       const shape = specs[size];
+      const memMib = num(box.mem_mib);
       return {
         id: `orble:${providerId}`, provider: "orble", providerId,
         name: String(box.alias ?? box.name ?? providerId), state, rawState,
-        vcpu: typeof box.vcpu === "number" ? box.vcpu : shape?.[0],
-        memGb: typeof box.memory_gb === "number" ? box.memory_gb : shape?.[1],
-        diskGb: typeof box.disk_gb === "number" ? box.disk_gb : undefined,
+        vcpu: num(box.vcpus) ?? num(box.vcpu) ?? shape?.[0],
+        memGb: memMib === undefined ? (num(box.memory_gb) ?? shape?.[1]) : memMib / 1024,
+        diskGb: num(box.disk_gib) ?? num(box.disk_gb),
         region: typeof box.region === "string" ? box.region : undefined,
-        createdAt: typeof box.created_at === "string" ? box.created_at : undefined,
-        project: typeof box.project === "string" ? box.project : undefined,
-        projectSource: typeof box.project === "string" ? "project" : undefined,
+        createdAt: toIso(box.created_at),
+        project: typeof box.project === "string" && box.project ? box.project : undefined,
+        projectSource: typeof box.project === "string" && box.project ? "project" : undefined,
+        metadata: { ...(typeof box.hostname === "string" ? { hostname: box.hostname } : {}), ...(box.desktop === true ? { desktop: "true" } : {}) },
       };
     });
   },

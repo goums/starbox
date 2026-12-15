@@ -12,7 +12,7 @@ export class DemoFleet {
   private units = new Map<string, Unit>();
   private r: () => number;
   private counter = 0;
-  constructor(seed = 37, perProvider = 9) {
+  constructor(seed = 37, perProvider = 11) {
     this.r = rng(seed);
     for (const p of PROVIDERS) {
       const n = Math.max(3, Math.round(perProvider * (0.55 + this.r() * 0.9)));
@@ -25,7 +25,7 @@ export class DemoFleet {
     const [vcpu, memGb] = this.pick(SIZES);
     const projectRoll = r();
     const project = projectRoll < 0.18 ? undefined : this.pick(PROJECTS);
-    const state: UnitState = initial ? (r() < 0.62 ? "running" : r() < 0.55 ? "sleeping" : r() < 0.8 ? "deploying" : "error") : "deploying";
+    const state: UnitState = initial ? (r() < 0.2 ? "stopped" : r() < 0.62 ? "running" : r() < 0.55 ? "sleeping" : r() < 0.8 ? "deploying" : "error") : "deploying";
     const idn = (++this.counter).toString(36).padStart(3, "0");
     const providerId = `${provider.slice(0, 3)}_${Math.floor(r() * 1e6).toString(36)}${idn}`;
     const u: Unit = {
@@ -53,7 +53,8 @@ export class DemoFleet {
       if (u.state === "deploying") { u.state = "running"; u.rawState = "running"; u.command = this.pick(COMMANDS); }
       else if (u.state === "running") { if (this.r() < 0.4) { u.state = "sleeping"; u.rawState = "sleeping"; u.command = undefined; } else u.command = this.pick(COMMANDS); }
       else if (u.state === "sleeping") { u.state = "running"; u.rawState = "running"; u.command = this.pick(COMMANDS); }
-      else if (u.state === "error") { this.units.delete(u.id); }
+      else if (u.state === "error") { u.state = "stopped"; u.rawState = "stopped"; u.command = undefined; }
+      else if (u.state === "stopped" && this.r() < 0.3) { this.units.delete(u.id); }
     }
     return this.snapshot();
   }

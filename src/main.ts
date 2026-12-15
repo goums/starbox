@@ -17,6 +17,13 @@ const settings = store.load();
 const params = new URLSearchParams(location.search);
 
 let units: Unit[] = [];
+let rawUnits: Unit[] = [];
+let extraStopped = 0;
+let showStopped = false;
+let stoppedTotal = 0;
+let notDrawn = 0;
+const STOPPED_CAP = 150;
+const SCENE_CAP = 800;
 let selectedId: string | null = null;
 let hidden = new Set<ProviderId>();
 let demo: DemoFleet | undefined;
@@ -52,19 +59,48 @@ function select(id: string | null) {
 let live: LiveFleet | undefined;
 let local: LocalSnapshot | undefined;
 let localTimer: number | undefined;
-function setUnits(next: Unit[]) {
-  units = next;
-  bf.setUnits(next);
-  if (selectedId && !next.some((u) => u.id === selectedId)) select(null);
-  else if (selectedId) renderPanel($("panel"), next.find((u) => u.id === selectedId) ?? null, () => select(null), (i) => bf.focus(i));
+/** `next` is everything the source returned; `extra` counts stopped units the source knows about but did not send. */
+function setUnits(next: Unit[], extra = 0) { rawUnits = next; extraStopped = extra; applyView(); }
+
+function applyView() {
+  const isStopped = (u: Unit) => u.state === "stopped";
+  const stopped = rawUnits.filter(isStopped);
+  const active = rawUnits.filter((u) => !isStopped(u));
+  let shown = active;
+  stoppedTotal = stopped.length + extraStopped;
+  notDrawn = 0;
+  if (showStopped) {
+    const perProvider = new Map<ProviderId, number>();
+    let room = Math.max(0, SCENE_CAP - active.length);
+    const newest = [...stopped].sort((a, b) => (Date.parse(b.createdAt ?? "") || 0) - (Date.parse(a.createdAt ?? "") || 0));
+    const drawn: Unit[] = [];
+    for (const u of newest) {
+      const n = perProvider.get(u.provider) ?? 0;
+      if (n >= STOPPED_CAP || room <= 0) continue;
+      perProvider.set(u.provider, n + 1); room--; drawn.push(u);
+    }
+    shown = active.concat(drawn);
+    notDrawn = stoppedTotal - drawn.length;
+  }
+  units = shown;
+  bf.setUnits(shown);
+  if (selectedId && !shown.some((u) => u.id === selectedId)) select(null);
+  else if (selectedId) renderPanel($("panel"), shown.find((u) => u.id === selectedId) ?? null, () => select(null), (i) => bf.focus(i));
   renderChips();
+}
+
+function snapshotExtra(snap: LocalSnapshot): number {
+  const total = snap.providers.reduce((n, p) => n + (p.stopped ?? 0), 0);
+  return Math.max(0, total - snap.units.filter((u) => u.state === "stopped").length);
 }
 
 function renderChips() {
   const counts = new Map<ProviderId, number>();
   for (const u of units) counts.set(u.provider, (counts.get(u.provider) ?? 0) + 1);
   const isDemo = !!demo;
-  const visible = isDemo || local ? PROVIDERS : PROVIDERS.filter((p) => settings.creds[p.id]);
+  const notConfigured = !isDemo && local ? PROVIDERS.filter((p) => (local!.providers.find((x) => x.id === p.id)?.state ?? "not-configured") === "not-configured") : [];
+  const visible = isDemo ? PROVIDERS : local ? PROVIDERS.filter((p) => !notConfigured.includes(p)) : PROVIDERS.filter((p) => settings.creds[p.id]);
+  const summary = notConfigured.length ? `<div class="chip nc summary" title="Not configured (add the key to .env): ${notConfigured.map((p) => ENV_SPECS[p.id].key).join(", ")}">${notConfigured.length} not configured</div>` : "";
   $("chips").innerHTML = visible.map((p) => {
     let badge = "";
     if (!isDemo && local) {
@@ -72,23 +108,30 @@ function renderChips() {
       badge = !st || st.state === "not-configured" ? `<span class="st nc" title="Set ${ENV_SPECS[p.id].key} in .env">not configured</span>`
         : st.state === "ok" ? `<span class="st ok">live</span>` : st.state === "loading" ? `<span class="st load">…</span>`
         : st.state === "auth" ? `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">bad key</span>`
+        : st.state === "forbidden" ? `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">no access</span>`
         : `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">error</span>`;
     } else if (!isDemo) {
       const st = live?.status.get(p.id);
       badge = !st ? "" : st.state === "ok" ? `<span class="st ok">live</span>` : st.state === "loading" ? `<span class="st load">…</span>`
-        : st.state === "cors" ? `<span class="st cors" title="${p.corsNote.replace(/"/g, "'")}">needs CORS</span>` : st.state === "auth" ? `<span class="st err">bad key</span>`
+        : st.state === "cors" ? `<span class="st cors" title="${p.corsNote.replace(/"/g, "'")}">needs CORS</span>` : st.state === "auth" ? `<span class="st err">bad key</span>` : st.state === "forbidden" ? `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">no access</span>`
         : `<span class="st err" title="${(st.message ?? "").replace(/"/g, "'")}">error</span>`;
     }
     const nc = !isDemo && local && local.providers.find((x) => x.id === p.id)?.state === "not-configured";
     return `<div class="chip ${hidden.has(p.id) ? "off" : ""} ${nc ? "nc" : ""}" data-p="${p.id}" style="--c:${p.color}" title="${p.name}: click to show/hide"><i></i>${p.name} <span class="n">${counts.get(p.id) ?? 0}</span>${badge}</div>`;
-  }).join("");
-  $("chips").querySelectorAll<HTMLElement>(".chip").forEach((c) => c.addEventListener("click", () => {
+  }).join("") + summary;
+  $("chips").querySelectorAll<HTMLElement>(".chip:not(.summary)").forEach((c) => c.addEventListener("click", () => {
     const id = c.dataset.p as ProviderId; hidden.has(id) ? hidden.delete(id) : hidden.add(id);
     bf.setProviderFilter?.(hidden.size ? new Set(PROVIDERS.map((p) => p.id).filter((i) => !hidden.has(i))) : null); renderChips();
   }));
   renderEmpty(isDemo);
   const run = units.filter((u) => u.state === "running").length;
-  $("totals").textContent = `${units.length} units · ${run} running`;
+  $("totals").textContent = `${units.length - (showStopped ? units.filter((u) => u.state === "stopped").length : 0)} live · ${run} running`;
+  const sb = $("btn-stopped") as HTMLButtonElement;
+  const unknown = !!local && !isDemo && local.providers.some((p) => p.configured && !p.stoppedKnown && p.state === "ok");
+  sb.hidden = stoppedTotal === 0 && !unknown;
+  sb.className = showStopped ? "on" : "";
+  sb.textContent = showStopped ? `Hide stopped (${stoppedTotal}${notDrawn ? `, ${notDrawn} not drawn` : ""})` : `+${stoppedTotal}${unknown ? "+" : ""} stopped`;
+  sb.title = showStopped ? `Showing up to ${STOPPED_CAP} newest stopped units per provider${notDrawn ? `; ${notDrawn} more are counted but not drawn to keep the scene smooth` : ""}` : "Stopped and terminated sandboxes are hidden. Click to show them.";
   const m = $("mode"); m.textContent = isDemo ? "DEMO" : local ? "LOCAL" : "LIVE"; m.className = "mode " + (isDemo ? "demo" : local ? "local" : "");
 }
 
@@ -111,9 +154,9 @@ function startLive() {
 
 async function startLocal(first?: LocalSnapshot) {
   clearInterval(demoTimer); clearInterval(localTimer); demo = undefined; live?.stop();
-  const apply = (snap: LocalSnapshot) => { local = snap; setUnits(snap.units); };
-  try { apply(first ?? (await fetchLocal())); } catch (e) { toast(`Local server: ${(e as Error).message}`, "#ff6a5c"); }
-  localTimer = window.setInterval(() => void fetchLocal().then(apply).catch(() => undefined), 5000);
+  const apply = (snap: LocalSnapshot) => { local = snap; setUnits(snap.units, snapshotExtra(snap)); };
+  try { apply(first && !showStopped ? first : await fetchLocal(false, showStopped)); } catch (e) { toast(`Local server: ${(e as Error).message}`, "#ff6a5c"); }
+  localTimer = window.setInterval(() => void fetchLocal(false, showStopped).then(apply).catch(() => undefined), 5000);
 }
 
 function openProviders(canClose = true) {
@@ -129,8 +172,13 @@ function openProviders(canClose = true) {
 $("btn-keys").addEventListener("click", () => openProviders(true));
 $("btn-refresh").addEventListener("click", () => {
   if (demo) setUnits(demo.tick());
-  else if (local) void fetchLocal(true).then((snap) => { local = snap; setUnits(snap.units); }).catch((e) => toast(String(e.message), "#ff6a5c"));
+  else if (local) void fetchLocal(true, showStopped).then((snap) => { local = snap; setUnits(snap.units, snapshotExtra(snap)); }).catch((e) => toast(String(e.message), "#ff6a5c"));
   else void live?.refresh();
+});
+$("btn-stopped").addEventListener("click", () => {
+  showStopped = !showStopped;
+  if (local && !demo) void fetchLocal(false, showStopped).then((snap) => { local = snap; setUnits(snap.units, snapshotExtra(snap)); }).catch(() => applyView());
+  else applyView();
 });
 $("btn-mute").addEventListener("click", () => { setMuted(!muted); $("btn-mute").textContent = muted ? "🔇" : "🔊"; });
 $("btn-mute").textContent = muted ? "🔇" : "🔊";

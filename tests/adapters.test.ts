@@ -26,10 +26,10 @@ const cases: Case[] = [
     expect: { id: "boat:sbx_1", name: "api-build", state: "running", vcpu: 4, memGb: 8, project: "api", projectSource: "label:project" },
     check: (c) => assert.match(c[1].url, /cursor=c2/) },
   { id: "munito", url: /^https:\/\/api\.munito\.ai\/sandboxes\/v1\/sandboxes\?limit=100/, auth: ["authorization", "Bearer KEY"], count: 2,
-    pages: [{ data: [{ id: "s1", name: "web-dev", status: "running", vcpus: 2, memory_mib: 4096, disk_gib: 20, region: "eu", created_at: sb.created, metadata: { project: "web" } }], has_more: true },
-            { data: [{ id: "s2", status: "paused" }], has_more: false }],
-    expect: { id: "munito:s1", state: "running", vcpu: 2, memGb: 4, diskGb: 20, region: "eu", project: "web" },
-    check: (c) => assert.match(c[1].url, /after=s1/) },
+    pages: [{ object: "list", data: [{ id: "sbx_1", object: "sandbox", status: "running", template: "ubuntu", size: "medium", vcpus: 2, memory_mib: 4096, disk_gib: 20, cpu_kind: "shared", internet: true, persistent: false, metadata: { ci_router_env: "prod-ci", ci_router_run: "run-77" }, created_at: 1765800000, started_at: 1765800005, expires_at: 1765803600, ended_at: null, end_reason: null, public_ports: [], ssh_keys: [], hostname: null, networks: [] }], has_more: true },
+            { object: "list", data: [{ id: "sbx_2", status: "stopped", vcpus: 1, memory_mib: 2048 }], has_more: false }],
+    expect: { id: "munito:sbx_1", name: "run-77", state: "running", vcpu: 2, memGb: 4, diskGb: 20, project: "prod-ci", projectSource: "metadata.ci_router_env", createdAt: "2025-12-15T12:00:00.000Z" },
+    check: (c) => assert.match(c[1].url, /after=sbx_1/) },
   { id: "briq", url: /^https:\/\/api\.briq\.cloud\/v1\/briqs/, auth: ["authorization", "Bearer KEY"], count: 2,
     pages: [{ briqs: [{ id: "b1", name: "shop-api", state: "sleeping", stack: "shop" }], nextCursor: "n1" }, { briqs: [{ id: "b2", name: "x", state: "running" }] }],
     expect: { id: "briq:b1", state: "sleeping", project: "shop" }, check: (c) => assert.match(c[1].url, /cursor=n1/) },
@@ -44,8 +44,9 @@ const cases: Case[] = [
     pages: [{ data: [{ id: "i1", name: "agent", status: "sleeping", resources: { cpu: 2, memory: 4, disk: 20 }, region: "us-east", created: 1765800000, template: "claude-box", metadata: { owner: "me" } }] }],
     expect: { id: "agents37:i1", state: "sleeping", vcpu: 2, memGb: 4, diskGb: 20, region: "us-east", project: "claude-box" } },
   { id: "runcloud", url: /^https:\/\/api\.run\.cloud\/run-cloud\/sandboxes\?limit=200/, auth: ["authorization", "Bearer KEY"], count: 2,
-    pages: [{ items: [{ id: "r1", name: "job", state: "running", milliCpu: 2000, memMb: 4096, createdAt: sb.created }], nextCursor: "z" }, { items: [{ id: "r2", state: "failed" }], nextCursor: null }],
-    expect: { id: "runcloud:r1", state: "running", vcpu: 2, memGb: 4 }, check: (c) => assert.match(c[1].url, /cursor=z/) },
+    pages: [{ items: [{ id: "r1", org_id: "o", name: "job", image: "node:22", size_class: "m", milli_cpu: 2000, mem_mb: 4096, disk_mb: 10240, state: "running", host_id: "h", idle_pause_seconds: 60, timeout_seconds: 600, created_at: "2026-12-14T00:00:00Z", last_active_at: null, state_changed_at: "2026-12-14T00:00:01Z", destroyed_at: null, fleet_group: "ci-fleet", tags: { project: "web" } }], nextCursor: "z" },
+            { items: [{ id: "r2", state: "destroyed", destroyed_at: "2026-12-14T01:00:00Z", milli_cpu: 125, mem_mb: 512 }], nextCursor: null }],
+    expect: { id: "runcloud:r1", state: "running", vcpu: 2, memGb: 4, diskGb: 10, project: "web", projectSource: "tags.project", createdAt: "2026-12-14T00:00:00Z" }, check: (c) => assert.match(c[1].url, /cursor=z/) },
   { id: "lizard", url: /^https:\/\/lizard\.build\/api\/sandboxes$/, auth: ["authorization", "Bearer KEY"], count: 1, extra: { projectId: "p9" },
     pages: [{ sandboxes: [{ sandboxId: "l1", status: "running", size: "small", memoryMb: 4096, region: "fra", startedAt: sb.created, projectId: "p9", metadata: { a: "b" } }] }],
     expect: { id: "lizard:l1", state: "running", vcpu: 2, memGb: 4, region: "fra", project: "p9" },
@@ -56,9 +57,9 @@ const cases: Case[] = [
   { id: "superserve", url: /^https:\/\/api\.superserve\.ai\/sandboxes\?limit=200&offset=0$/, auth: ["x-api-key", "KEY"], count: 1,
     pages: [[{ id: "ss1", name: "n", status: "active", created_at: sb.created, metadata: { project: "agents" } }]],
     expect: { id: "superserve:ss1", state: "running", project: "agents" } },
-  { id: "orble", url: /^https:\/\/orble\.tech\/v1\/boxes$/, auth: ["authorization", "Bearer KEY"], count: 1, extra: { project: "proj" },
-    pages: [[{ name: "o1", state: "running", size: "m" }]],
-    expect: { providerId: "o1", state: "running", vcpu: 4, memGb: 8 }, check: (c) => assert.equal(c[0].headers["orble-project"], "proj") },
+  { id: "orble", url: /^https:\/\/orble\.tech\/v1\/boxes$/, auth: ["authorization", "Bearer KEY"], count: 2, extra: { project: "proj" },
+    pages: [[{ project: "cr-prod", name: "box-1", hostname: "box-1.orble.tech", state: "running", desktop: false, vcpus: 4, mem_mib: 8192, disk_gib: 64, ipv6: "::1", host_key: "k", spent_micros: 1200, created_at: "2026-12-14T00:00:00Z", last_active_at: "2026-12-15T00:00:00Z" }, { name: "box-2", state: "sleeping", project: "" }]],
+    expect: { providerId: "box-1", state: "running", vcpu: 4, memGb: 8, diskGb: 64, project: "cr-prod", projectSource: "project" }, check: (c) => assert.equal(c[0].headers["orble-project"], "proj") },
   { id: "depot", url: /^https:\/\/api\.depot\.dev\/depot\.sandbox\.v1\.SandboxService\/ListSandboxes$/, auth: ["authorization", "Bearer KEY"], count: 2, extra: { orgId: "org9" },
     pages: [{ sandboxes: [{ sandboxId: "d1", name: "build", status: "running", resources: { vcpus: 4, memoryMb: 16384, diskGb: 100 }, organizationId: "org9" }], nextPageToken: "t" }, { sandboxes: [{ sandboxId: "d2", status: "finished" }] }],
     expect: { id: "depot:d1", state: "running", vcpu: 4, memGb: 16, diskGb: 100 },
@@ -102,4 +103,34 @@ test("states are always normalised to the known vocabulary", async () => {
     stub(c.pages.map((body) => ({ body })));
     for (const u of await ADAPTERS[c.id].list({ token: "KEY", extra: c.extra })) assert.ok(ok.has(u.state), `${c.id}: ${u.state}`);
   }
+});
+
+test("munito: activeOnly asks the API for each non-stopped status separately", async () => {
+  const calls = stub([{ body: { data: [{ id: "a", status: "running" }], has_more: false } }]);
+  await ADAPTERS.munito.list({ token: "KEY" }, undefined, { activeOnly: true });
+  assert.deepEqual(calls.map((c) => new URL(c.url).searchParams.get("status")), ["running", "paused", "pending", "failed"]);
+  const all = stub([{ body: { data: [], has_more: false } }]);
+  await ADAPTERS.munito.list({ token: "KEY" });
+  assert.equal(new URL(all[0].url).searchParams.get("status"), null);
+});
+
+test("runcloud: activeOnly filters server-side by state; wire snake_case and camelCase both map", async () => {
+  const calls = stub([{ body: { items: [{ id: "a", state: "running", milliCpu: 4000, memMb: 8192 }] } }]);
+  const units = await ADAPTERS.runcloud.list({ token: "KEY" }, undefined, { activeOnly: true });
+  assert.deepEqual(calls.map((c) => new URL(c.url).searchParams.get("state")), ["running", "paused"]);
+  assert.equal(units[0].vcpu, 4); assert.equal(units[0].memGb, 8);
+});
+
+test("zero or missing sizes are never reported as 0 (scene falls back to a default unit)", async () => {
+  stub([{ body: { items: [{ id: "a", state: "running", milli_cpu: 0, mem_mb: 0 }] } }]);
+  const [u] = await ADAPTERS.runcloud.list({ token: "KEY" });
+  assert.equal(u.vcpu, undefined); assert.equal(u.memGb, undefined);
+  stub([{ body: [{ name: "o", state: "running", vcpus: 0, mem_mib: 0 }] }]);
+  const [o] = await ADAPTERS.orble.list({ token: "KEY" });
+  assert.equal(o.vcpu, undefined); assert.equal(o.memGb, undefined);
+});
+
+test("boat: 403 says the key may be CI-scoped", async () => {
+  stub([{ status: 403, body: { error: "forbidden" } }]);
+  await assert.rejects(ADAPTERS.boat.list({ token: "KEY" }), (e: ProviderError) => e.status === 403 && /not allowed to list sandboxes \(CI-scoped key\?\)/.test(e.message));
 });

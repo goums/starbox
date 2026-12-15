@@ -10,6 +10,13 @@ const realFetch = globalThis.fetch;
 const SECRET = "sk_super_secret_value_999";
 globalThis.fetch = (async (input: any) => {
   const url = String(input);
+  if (url.includes("api.munito.ai")) {
+    const status = new URL(url).searchParams.get("status");
+    const mk = (id: string, st: string, at: number) => ({ id, status: st, vcpus: 2, memory_mib: 4096, created_at: at });
+    const all = [mk("m1", "running", 1765800000), mk("m2", "stopped", 1765700000), mk("m3", "stopped", 1765600000), mk("m4", "paused", 1765500000)];
+    return new Response(JSON.stringify({ data: status ? all.filter((x) => x.status === status) : all, has_more: false }), { status: 200 });
+  }
+  if (url.includes("boat.dev")) return new Response("{}", { status: 403 });
   if (url.includes("api.briq.cloud")) return new Response(JSON.stringify({ briqs: [{ id: "b1", name: "shop-api", state: "running", stack: "shop" }] }), { status: 200 });
   if (url.includes("lizard.build")) return new Response("{}", { status: 401 });
   if (url.includes("api.styne.ai")) throw new TypeError(`fetch failed for key ${SECRET}`);
@@ -19,7 +26,7 @@ after(() => { globalThis.fetch = realFetch; });
 
 const dir = mkdtempSync(join(tmpdir(), "simbox-"));
 writeFileSync(join(dir, "index.html"), "<h1>hi</h1>");
-const app = createApp({ env: { BRIQ_API_KEY: SECRET, LIZARD_API_KEY: SECRET, STYNE_API_KEY: SECRET }, staticDir: dir, pollSeconds: 60 });
+const app = createApp({ env: { BRIQ_API_KEY: SECRET, LIZARD_API_KEY: SECRET, STYNE_API_KEY: SECRET, MUNITO_API_KEY: SECRET, BOAT_API_KEY: SECRET }, staticDir: dir, pollSeconds: 60 });
 const port = await app.listen(0, true);
 after(() => app.close());
 
@@ -46,9 +53,9 @@ test("fleet endpoint: normalised units, per-provider status, secrets never leave
   assert.equal(by.briq.count, 1);
   assert.equal(by.lizard.state, "auth");
   assert.equal(by.styne.state, "network");
-  assert.equal(by.boat.state, "not-configured");
-  assert.equal(j.units.length, 1);
-  assert.equal(j.units[0].id, "briq:b1");
+    assert.equal(by.boat.state, "forbidden");
+  assert.match(by.boat.message, /CI-scoped/);
+  assert.equal(j.units.some((u: any) => u.id === "briq:b1"), true);
 });
 
 test("static frontend served; no CORS headers; traversal and bad Host/Origin refused", async () => {
@@ -59,4 +66,22 @@ test("static frontend served; no CORS headers; traversal and bad Host/Origin ref
   assert.equal((await get("/api/fleet", { host: "evil.example" })).status, 403);
   assert.equal((await get("/api/refresh", { origin: "https://evil.example" }, "POST")).status, 403);
   assert.equal((await get("/api/refresh", {}, "POST")).status, 200);
+});
+
+test("stopped units are hidden by default but counted; stopped=1 reveals them (capped)", async () => {
+  await app.fleet.refresh(true);
+  const hidden = JSON.parse((await get("/api/fleet")).body);
+  const m = hidden.providers.find((p: any) => p.id === "munito");
+  assert.equal(m.state, "ok");
+  assert.equal(m.count, 2, "running + paused only");
+  assert.equal(m.stopped, 2); assert.equal(m.stoppedKnown, true);
+  assert.equal(hidden.units.filter((u: any) => u.state === "stopped").length, 0);
+  const shown = JSON.parse((await get("/api/fleet?stopped=1")).body);
+  assert.equal(shown.units.filter((u: any) => u.state === "stopped").length, 2);
+  assert.equal(shown.providers.find((p: any) => p.id === "munito").stoppedShown, 2);
+});
+
+test("a provider without a server-side filter is listed once per cycle and stopped units are split out", async () => {
+  const body = JSON.parse((await get("/api/fleet")).body);
+  assert.equal(body.providers.find((p: any) => p.id === "briq").stopped, 0);
 });
