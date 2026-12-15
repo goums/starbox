@@ -47,9 +47,10 @@ const cases: Case[] = [
     pages: [{ items: [{ id: "r1", org_id: "o", name: "job", image: "node:22", size_class: "m", milli_cpu: 2000, mem_mb: 4096, disk_mb: 10240, state: "running", host_id: "h", idle_pause_seconds: 60, timeout_seconds: 600, created_at: "2026-12-14T00:00:00Z", last_active_at: null, state_changed_at: "2026-12-14T00:00:01Z", destroyed_at: null, fleet_group: "ci-fleet", tags: { project: "web" } }], nextCursor: "z" },
             { items: [{ id: "r2", state: "destroyed", destroyed_at: "2026-12-14T01:00:00Z", milli_cpu: 125, mem_mb: 512 }], nextCursor: null }],
     expect: { id: "runcloud:r1", state: "running", vcpu: 2, memGb: 4, diskGb: 10, project: "web", projectSource: "tags.project", createdAt: "2026-12-14T00:00:00Z" }, check: (c) => assert.match(c[1].url, /cursor=z/) },
-  { id: "lizard", url: /^https:\/\/lizard\.build\/api\/sandboxes$/, auth: ["authorization", "Bearer KEY"], count: 1, extra: { projectId: "p9" },
-    pages: [{ sandboxes: [{ sandboxId: "l1", status: "running", size: "small", memoryMb: 4096, region: "fra", startedAt: sb.created, projectId: "p9", metadata: { a: "b" } }] }],
-    expect: { id: "lizard:l1", state: "running", vcpu: 2, memGb: 4, region: "fra", project: "p9" },
+  { id: "lizard", url: /^https:\/\/lizard\.build\/api\/sandboxes$/, auth: ["authorization", "Bearer KEY"], count: 2, extra: { projectId: "p9" },
+    pages: [{ sandboxes: [{ sandboxId: "l1", id: "l1", template: "node-22", status: "running", region: "fra", cpus: 2, memoryMb: 4096, size: "small", startedAt: "2026-12-14T00:00:00Z", endAt: null, expiresAt: "2026-12-14T01:00:00Z", guestIp: "10.0.0.2", onTimeout: "kill", idleTimeoutMs: 600000 },
+                              { sandboxId: "l2", template: "node-22", status: "paused", size: "mini" }] }],
+    expect: { id: "lizard:l1", state: "running", vcpu: 2, memGb: 4, region: "fra", project: "node-22", projectSource: "template" },
     check: (c) => assert.equal(c[0].headers["x-project-id"], "p9") },
   { id: "celesto", url: /^https:\/\/api\.celesto\.ai\/v1\/computers$/, auth: ["authorization", "Bearer KEY"], count: 1,
     pages: [[{ id: "c1", name: "box", status: "restorable", vcpus: 4, ram_mb: 8192, disk_size_mb: 51200, template_id: "ubuntu" }]],
@@ -133,4 +134,17 @@ test("zero or missing sizes are never reported as 0 (scene falls back to a defau
 test("boat: 403 says the key may be CI-scoped", async () => {
   stub([{ status: 403, body: { error: "forbidden" } }]);
   await assert.rejects(ADAPTERS.boat.list({ token: "KEY" }), (e: ProviderError) => e.status === 403 && /not allowed to list sandboxes \(CI-scoped key\?\)/.test(e.message));
+});
+
+test("projectSource is set if and only if a project was found, for every provider fixture", async () => {
+  for (const c of cases) {
+    stub(c.pages.map((body) => ({ body })));
+    for (const u of await ADAPTERS[c.id].list({ token: "KEY", extra: c.extra })) assert.equal(u.project !== undefined, u.projectSource !== undefined, `${c.id}:${u.providerId}`);
+  }
+});
+
+test("lizard: an explicit projectId or metadata.project wins over template", async () => {
+  stub([{ body: { sandboxes: [{ sandboxId: "a", template: "t", projectId: "P" }, { sandboxId: "b", template: "t", metadata: { project: "M" } }, { sandboxId: "c" }] } }]);
+  const u = await ADAPTERS.lizard.list({ token: "KEY" });
+  assert.deepEqual(u.map((x) => [x.project, x.projectSource]), [["P", "projectId"], ["M", "metadata.project"], [undefined, undefined]]);
 });

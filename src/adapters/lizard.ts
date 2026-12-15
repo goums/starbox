@@ -1,6 +1,7 @@
 import { pfetch } from "../net";
 import type { Credentials, ProviderAdapter, Unit, UnitState } from "../types";
 import { ProviderError } from "../types";
+import { num, strings, toIso } from "./util";
 
 const endpoint = "https://lizard.build/api/sandboxes";
 
@@ -33,18 +34,25 @@ export const lizardAdapter: ProviderAdapter = {
     const sandboxes = Array.isArray(data) ? data : (data.sandboxes ?? []);
     return sandboxes.map((s: any): Unit => {
       const providerId = String(s.sandboxId ?? s.sandbox_id ?? s.id ?? "");
-      const metadata = Object.fromEntries(Object.entries(s.metadata ?? {}).map(([k, v]) => [k, String(v)]));
+      const metadata = strings(s.metadata);
       const rawState = String(s.status ?? s.state ?? "");
       const size = String(s.size ?? "").toLowerCase();
       const defaultResources: Record<string, [number, number]> = { mini: [1, 2], small: [2, 4], medium: [4, 8], large: [8, 16] };
       const resources = defaultResources[size];
+      const key: [string, string] | undefined =
+        s.projectId || s.project_id ? ["projectId", String(s.projectId ?? s.project_id)]
+        : metadata.project ? ["metadata.project", metadata.project]
+        : s.template ? ["template", String(s.template)] : undefined;
+      const memMb = num(s.memoryMb);
       return {
         id: `lizard:${providerId}`, provider: "lizard", providerId,
         name: s.name || providerId, state: state(rawState), rawState,
-        vcpu: s.cpus ?? s.vcpu ?? resources?.[0],
-        memGb: s.memoryGb ?? (s.memoryMb != null ? s.memoryMb / 1024 : resources?.[1]),
-        region: s.region, createdAt: s.startedAt ?? s.createdAt,
-        project: s.projectId ?? s.project_id, projectSource: "projectId", metadata,
+        vcpu: num(s.cpus) ?? num(s.vcpu) ?? resources?.[0],
+        memGb: num(s.memoryGb) ?? (memMb === undefined ? resources?.[1] : memMb / 1024),
+        region: typeof s.region === "string" ? s.region : undefined,
+        createdAt: toIso(s.startedAt ?? s.createdAt),
+        project: key?.[1], projectSource: key?.[0],
+        metadata: { ...metadata, ...(typeof s.template === "string" ? { template: s.template } : {}), ...(typeof s.size === "string" ? { size: s.size } : {}) },
       };
     });
   },
