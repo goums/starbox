@@ -8,10 +8,10 @@ import type { ProviderId, Unit } from "../../src/types";
 import { kindOf, opaqueId, toMinute } from "./anonymize";
 import { createGuardedFetch } from "./guard";
 import { keySetsFromEnv, keySetsFromKeys, tokenOwners, type FeedKeys, type KeySet } from "./keys";
-import { FORMAT, KINDS, PROVIDER_IDS, STATES, validateDocument, type FeedDocument, type FeedProvider, type Status } from "./spec";
+import { FORMAT, KINDS, MAX_UNITS, PROVIDER_IDS, STATES, validateDocument, type FeedDocument, type FeedProvider, type Status } from "./spec";
 import { SetTracker } from "./tracker";
 import { fetchHandler, nodeHandler } from "./http";
-import { parseZoneMap, publishedZone } from "./zonemap";
+import { nameZone, parseNameZones, parseZoneMap, parseZonePatterns, publishedZone, zoneSelected, type NameZoneRule } from "./zonemap";
 
 const als = new AsyncLocalStorage<typeof fetch>();
 fetchHook.current = () => als.getStore();
@@ -21,6 +21,10 @@ const gz = promisify(gzip);
 export interface FeedOptions {
   intervalSeconds?: number; recentMinutes?: number; fullPollSeconds?: number; staleMinutes?: number; maxUnits?: number;
   zoneMap?: string | Record<string, string>;
+  /** Publish only units whose RAW zone matches (and, after that, does not match `zoneExclude`). Patterns as in FEED_ZONE_MAP; `unassigned` selects zone-less units. */
+  zoneInclude?: string | readonly string[]; zoneExclude?: string | readonly string[];
+  /** Raw zone for units that have none, from their NAME (`ci-router-prd-*=production`). The name itself is never published. */
+  zoneFromName?: string | Record<string, string>;
   /** Test hooks. Production uses a random salt and the real clock/fetch. */
   salt?: Buffer; now?: () => number; fetchImpl?: typeof fetch;
   log?: (line: string) => void;
@@ -40,6 +44,9 @@ export class FeedProducer {
   private readonly trackers: SetTracker[];
   private readonly salt: Buffer;
   private readonly rules;
+  private readonly include: string[];
+  private readonly nameRules: NameZoneRule[];
+  private readonly exclude: string[];
   private readonly makeGuarded: () => typeof fetch;
   private readonly tokens: string[];
   private readonly forms: string[];
@@ -60,6 +67,9 @@ export class FeedProducer {
     this.opts = { fullPollSeconds: Math.max(30, options.fullPollSeconds ?? 300), staleMinutes: options.staleMinutes ?? 30, maxUnits: Math.min(50_000, options.maxUnits ?? 20_000) };
     this.salt = options.salt ?? randomBytes(32);
     this.rules = parseZoneMap(options.zoneMap);
+    this.nameRules = parseNameZones(options.zoneFromName);
+    this.include = parseZonePatterns(options.zoneInclude, "FEED_ZONE_INCLUDE");
+    this.exclude = parseZonePatterns(options.zoneExclude, "FEED_ZONE_EXCLUDE");
     this.now = options.now ?? Date.now;
     this.trackers = sets.map((s) => new SetTracker(s));
     this.tokens = sets.map((s) => s.creds.token);
@@ -104,7 +114,7 @@ export class FeedProducer {
     await Promise.all(this.trackers.map(async (tr) => {
       const r = await tr.poll(this.now(), {
         recentMs: this.recentMinutes * 60_000, fullEveryMs: this.opts.fullPollSeconds * 1000, timeoutMs: 40_000, staleMs: this.opts.staleMinutes * 60_000,
-        maxUnits: this.opts.maxUnits, run: (fn) => als.run(this.makeGuarded(), fn),
+        maxUnits: MAX_UNITS, run: (fn) => als.run(this.makeGuarded(), fn),
       });
       if (r.kind) failures.push(`${tr.set.provider}#${tr.set.index}:${r.kind}${r.httpStatus ? `:${r.httpStatus}` : ""}`);
     }));
@@ -131,6 +141,14 @@ export class FeedProducer {
       }
     }
     let entries = [...merged.values()];
+    if (this.nameRules.length || this.include.length || this.exclude.length) {
+      const named = entries.map((e) => {
+        const zone = e.unit.project ? undefined : nameZone(this.nameRules, e.unit.name);
+        return zone ? { ...e, unit: { ...e.unit, project: zone, projectSource: "name-prefix" } } : e;
+      });
+      const projected = inferProjects(named.map((e) => e.unit));
+      entries = named.map((e, i) => ({ ...e, unit: projected[i] })).filter((e) => zoneSelected(this.include, this.exclude, e.unit.project));
+    }
     if (entries.length > this.opts.maxUnits) {
       const live = entries.filter((e) => !e.stopped), dead = entries.filter((e) => e.stopped).sort((a, b) => (Date.parse(b.unit.stoppedAt ?? "") || 0) - (Date.parse(a.unit.stoppedAt ?? "") || 0));
       entries = live.concat(dead).slice(0, this.opts.maxUnits);
@@ -200,6 +218,6 @@ export function createFeedProducerFromEnv(env: Record<string, string | undefined
   const num = (v: string | undefined) => (v === undefined || v === "" || !Number.isFinite(Number(v)) ? undefined : Number(v));
   return new FeedProducer(keySetsFromEnv(env), {
     intervalSeconds: num(env.FEED_INTERVAL_SECONDS), recentMinutes: num(env.FEED_RECENT_MINUTES), maxUnits: num(env.FEED_MAX_UNITS),
-    zoneMap: env.FEED_ZONE_MAP, ...options,
+    zoneMap: env.FEED_ZONE_MAP, zoneInclude: env.FEED_ZONE_INCLUDE, zoneExclude: env.FEED_ZONE_EXCLUDE, zoneFromName: env.FEED_ZONE_FROM_NAME, ...options,
   });
 }

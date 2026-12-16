@@ -1,4 +1,5 @@
 import type { Unit } from "../types";
+import { baseKey, type SectorUnit } from "../zones";
 
 export { colors } from "./brand";
 export const tau = Math.PI * 2;
@@ -20,6 +21,7 @@ export interface Point { x: number; z: number }
 export interface Slot extends Point { turn: number; distance: number; spin: number }
 export interface Base extends Point {
   key: string;
+  zone: string;
   color: string;
   radius: number;
   halfWidth: number;
@@ -31,6 +33,8 @@ export interface Base extends Point {
 export const deckAspect = 1.55;
 export const corner = .48;
 const palette = ["#44dcff", "#ac93ff", "#55ecac", "#ff8b57", "#ff6db1", "#68a4ff", "#f6c951", "#42e4d4"];
+const flags = ["#78e7ff", "#83b9ff", "#ffa782", "#71ebc3", "#ff9bcf", "#c7a4ff", "#ffda83"];
+export const sectorColor = (name: string) => flags[hash(name) % flags.length];
 
 export function outline(w: number, h: number, cut: number): [number, number][] {
   return [[-w + cut, -h], [w - cut, -h], [w, -h + cut], [w, h - cut],
@@ -96,19 +100,20 @@ function station(key: string, members: Unit[]): Base {
     }
   }
   radius = Math.max(7, Math.ceil(Math.max(radius + .82, patrolEdge)));
-  return { key, x: 0, z: 0, radius, halfWidth: radius * deckAspect, scale,
-    color: key ? palette[hash(key) % palette.length] : "#ff9b44", slots, members };
+  const zone = members[0].project?.trim() || "";
+  return { key, zone, x: 0, z: 0, radius, halfWidth: radius * deckAspect, scale,
+    color: zone ? palette[hash(key) % palette.length] : "#ff9b44", slots, members };
 }
 
-export function layout(units: Unit[]) {
+function cluster(units: SectorUnit[]) {
   const groups = new Map<string, Unit[]>();
   for (const u of units) {
-    const key = u.project?.trim() || "";
+    const key = baseKey(u);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(u);
   }
-  const bases = [...groups].sort(([a], [b]) => !a ? 1 : !b ? -1 : a.localeCompare(b))
-    .map(([key, members]) => station(key, members));
+  const bases = [...groups].map(([key, members]) => station(key, members))
+    .sort((a, b) => !a.zone ? 1 : !b.zone ? -1 : a.zone.localeCompare(b.zone));
   const taken = new Set<string>();
   for (const base of bases) {
     if (taken.size === palette.length) taken.clear();
@@ -116,7 +121,7 @@ export function layout(units: Unit[]) {
     taken.add(base.color);
   }
   const n = bases.length;
-  const rows = Math.max(1, Math.round(Math.sqrt(n)));
+  const rows = Math.max(1, Math.round(Math.sqrt(n) * (units[0]?.sector ? 1.2 : 1)));
   const spans: Base[][] = [];
   let start = 0, z = 0;
   for (let row = 0; row < rows; row++) {
@@ -145,5 +150,37 @@ export function layout(units: Unit[]) {
   const width = Math.max(9, ...bases.map(b => Math.abs(b.x) + b.halfWidth));
   const depth = Math.max(8, ...bases.map(b => Math.abs(b.z) + b.radius));
   return { bases, width, depth, roads };
+}
+
+export function layout(units: SectorUnit[], portrait = false) {
+  const groups = new Map<string, SectorUnit[]>();
+  for (const u of units) {
+    if (!u.sector) continue;
+    if (!groups.has(u.sector)) groups.set(u.sector, []);
+    groups.get(u.sector)!.push(u);
+  }
+  const sectors = [...groups].map(([name, members]) => ({ name, x: 0, z: 0, ...cluster(members) }));
+  if (!sectors.length) return { ...cluster(units), sectors };
+  const columns = portrait ? Math.floor(Math.sqrt(sectors.length)) : Math.ceil(Math.sqrt(sectors.length));
+  const gap = 14, header = 12, rowGap = 9;
+  let width = 0, depth = 0;
+  for (let i = 0; i < sectors.length; i += columns) {
+    const row = sectors.slice(i, i + columns);
+    const rowDepth = Math.max(...row.map(s => s.depth));
+    let x = -row.reduce((sum, s) => sum + s.width, (row.length - 1) * gap / 2);
+    width = Math.max(width, -x);
+    for (const s of row) {
+      s.x = x + s.width;
+      s.z = depth + rowDepth + header;
+      x += 2 * s.width + gap;
+    }
+    depth += rowDepth * 2 + header + rowGap;
+  }
+  depth = (depth - rowGap) / 2;
+  for (const s of sectors) {
+    s.z -= depth;
+    for (const b of s.bases) { b.x += s.x; b.z += s.z; }
+  }
+  return { bases: sectors.flatMap(s => s.bases), roads: sectors.flatMap(s => s.roads), width, depth, sectors };
 }
 export type Layout = ReturnType<typeof layout>;

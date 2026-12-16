@@ -48,7 +48,7 @@ test("fleet endpoint: normalised units, per-provider status, secrets never leave
   assert.ok(!r.body.includes(SECRET), "key must not appear in any response");
   const j = JSON.parse(r.body);
   const by = Object.fromEntries(j.providers.map((p: any) => [p.id, p]));
-  assert.equal(j.providers.length, 13);
+  assert.equal(j.providers.length, 15);
   assert.equal(by.briq.state, "ok");
   assert.equal(by.briq.count, 1);
   assert.equal(by.lizard.state, "auth");

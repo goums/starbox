@@ -2,6 +2,7 @@ import { DemoFleet } from "./demo";
 import { parseFeed, type Feed } from "./feed";
 import { fetchLocal } from "./local";
 import type { Unit } from "./types";
+import type { SectorUnit } from "./zones";
 
 const STORAGE = "starbox:feeds";
 const MIN_POLL = 15_000;
@@ -13,6 +14,7 @@ export interface Subscription extends FeedSource {
   enabled: boolean;
   key: string;
   legacy?: boolean;
+  seeded?: boolean;
   data?: Feed;
   lastOk?: number;
   error?: "Feed unreachable" | "Invalid feed";
@@ -32,7 +34,7 @@ export function feedSource(url: unknown, name?: unknown): FeedSource | undefined
   } catch { return; }
 }
 
-export function configuredFeeds(env: string, runtime: unknown) {
+export function configuredFeeds(env: string, runtime?: unknown) {
   const sources = new Map<string, FeedSource>();
   for (const entry of env.split(",")) {
     const match = entry.trim().match(/^([^=]+?)\s*=\s*(https?:\/\/.*)$/i);
@@ -46,14 +48,32 @@ export function configuredFeeds(env: string, runtime: unknown) {
   return [...sources.values()];
 }
 
-export function mergeFeeds(sources: { name: string; units: Unit[] }[]): Unit[] {
+export function mergeFeeds(sources: { name: string; units: Unit[] }[]): SectorUnit[] {
   if (sources.length < 2) return sources[0]?.units ?? [];
-  return sources.flatMap(({ name, units }) => units.map(u => ({ ...u, project: `${name} / ${u.project || "Unassigned"}` })));
+  return sources.flatMap(({ name, units }) => units.map(u => ({ ...u, sector: name })));
+}
+
+export function limitFleet(units: SectorUnit[], limit: number) {
+  if (units.length <= limit) return units;
+  const groups = new Map<string | undefined, SectorUnit[]>();
+  for (const u of units) {
+    if (!groups.has(u.sector)) groups.set(u.sector, []);
+    groups.get(u.sector)!.push(u);
+  }
+  const sorted = [...groups.values()].sort((a, b) => a.length - b.length);
+  let remaining = limit;
+  sorted.forEach((list, i) => {
+    list.length = Math.min(list.length, Math.ceil(remaining / (sorted.length - i)));
+    remaining -= list.length;
+  });
+  return [...groups.values()].flat();
 }
 
 const pollDelay = (s: Subscription) => Math.max(MIN_POLL, (s.data?.intervalSeconds ?? 0) * 1000);
 export const isStale = (s: Subscription, now = Date.now()) => !!s.data &&
   now - Math.min(Date.parse(s.data.generatedAt), s.lastOk ?? now) >= pollDelay(s) * 3;
+export const isUpcoming = (s: Subscription) => !!s.seeded && s.lastOk === undefined && s.error === "Feed unreachable";
+export const hasWarning = (s: Subscription) => !isUpcoming(s) && (!!s.error || isStale(s));
 
 async function readSnapshot(response: Response, key: string) {
   const reader = response.body?.getReader();
@@ -98,7 +118,9 @@ export class Feeds {
     if (Array.isArray(saved.removed)) for (const url of saved.removed) {
       if (options.seeds.some(s => s.url === url)) this.removed.add(url);
     }
-    for (const source of options.seeds) if (!this.removed.has(source.url)) this.insert(source);
+    for (const source of options.seeds) {
+      if (!this.removed.has(source.url) && !this.sources.some(s => s.url === source.url)) this.insert(source);
+    }
     for (const item of saved.feeds) {
       const source = feedSource(item?.url, item?.name);
       if (!source || (item.enabled !== undefined && typeof item.enabled !== "boolean")) continue;
@@ -116,14 +138,15 @@ export class Feeds {
   private insert(source: FeedSource, enabled = true) {
     let name = source.name, suffix = 1;
     while (name === "Demo" || this.sources.some(s => s.name === name)) name = `${source.name.slice(0, 34)} (${++suffix})`;
-    const s: Subscription = { ...source, name, enabled, due: 0, key: `feed-${++this.sequence}` };
+    const seeded = this.options.seeds.some(seed => seed.url === source.url);
+    const s: Subscription = { ...source, name, enabled, seeded, due: 0, key: `feed-${++this.sequence}` };
     this.sources.push(s);
     return s;
   }
 
   private save() {
     if (!this.options.embedded) {
-      const feeds = this.sources.map(({ name, url, enabled }) => ({ name, url, enabled, seeded: this.options.seeds.some(s => s.url === url) }));
+      const feeds = this.sources.map(({ name, url, enabled, seeded }) => ({ name, url, enabled, seeded }));
       try { localStorage.setItem(STORAGE, JSON.stringify({ feeds, removed: [...this.removed], demo: this.demoEnabled })); } catch {}
     }
     this.options.onChange();
@@ -143,7 +166,7 @@ export class Feeds {
     if (this.options.embedded || !this.sources.includes(s)) return;
     s.pending?.abort();
     this.sources.splice(this.sources.indexOf(s), 1);
-    if (this.options.seeds.some(seed => seed.url === s.url)) this.removed.add(s.url);
+    if (s.seeded) this.removed.add(s.url);
     if (!this.sources.length) this.demoEnabled = true;
     this.save();
   }

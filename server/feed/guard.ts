@@ -1,7 +1,7 @@
 import type { ProviderId } from "../../src/types";
 
 /** The ONLY provider calls the feed producer can make: list endpoints, per provider. Everything else is refused before the network. */
-export interface Rule { method: "GET" | "POST"; host: string; path: string; bodyKeys?: readonly string[] }
+export interface Rule { method: "GET" | "POST"; host: string; path: string; /** when set, matches the path instead of `path` (which is then only documentation) */ pathRegex?: RegExp; bodyKeys?: readonly string[] }
 
 export const ALLOWLIST: Readonly<Record<ProviderId, readonly Rule[]>> = Object.freeze({
   boat: [{ method: "GET", host: "boat.dev", path: "/api/v1/sandboxes" }, { method: "GET", host: "boat.dev", path: "/api/box/v1/sandboxes" }],
@@ -17,6 +17,17 @@ export const ALLOWLIST: Readonly<Record<ProviderId, readonly Rule[]>> = Object.f
   orble: [{ method: "GET", host: "orble.tech", path: "/v1/boxes" }],
   depot: [{ method: "POST", host: "api.depot.dev", path: "/depot.sandbox.v1.SandboxService/ListSandboxes", bodyKeys: ["pageSize", "pageToken"] }],
   styne: [{ method: "GET", host: "api.styne.ai", path: "/v1/vms" }],
+  avrea: [
+    { method: "GET", host: "api.avrea.com", path: "/service-tokens/self" },
+    { method: "GET", host: "api.avrea.com", path: "/users/me/organizations" },
+    { method: "GET", host: "api.avrea.com", path: "/orgs/{org_id}/vms", pathRegex: /^\/orgs\/[A-Za-z0-9_-]{1,80}\/vms$/ },
+  ],
+  archil: [
+    { method: "GET", host: "control.green.us-east-1.aws.prod.archil.com", path: "/api/sandboxes" },
+    { method: "GET", host: "control.green.eu-west-1.aws.prod.archil.com", path: "/api/sandboxes" },
+    { method: "GET", host: "control.green.us-west-2.aws.prod.archil.com", path: "/api/sandboxes" },
+    { method: "GET", host: "control.blue.us-central1.gcp.prod.archil.com", path: "/api/sandboxes" },
+  ],
 });
 
 export const ALLOWED_HOSTS: readonly string[] = [...new Set(Object.values(ALLOWLIST).flatMap((rules) => rules.map((r) => r.host)))].sort();
@@ -82,7 +93,7 @@ export function checkRequest(input: unknown, init: unknown, tokens: ReadonlyMap<
   const owners = token === undefined ? undefined : tokens.get(token);
   if (!owners?.length) throw new GuardViolation("unknown credential");
 
-  const matches = owners.map((provider) => ({ provider, rule: ALLOWLIST[provider].find((r) => r.method === method && r.host === url.hostname && r.path === url.pathname) })).find((m) => m.rule);
+  const matches = owners.map((provider) => ({ provider, rule: ALLOWLIST[provider].find((r) => r.method === method && r.host === url.hostname && (r.pathRegex ? r.pathRegex.test(url.pathname) : r.path === url.pathname)) })).find((m) => m.rule);
   if (!matches?.rule) throw new GuardViolation("host/path/method not allowed for this credential");
   const { provider, rule } = matches;
 

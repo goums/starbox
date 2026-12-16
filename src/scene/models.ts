@@ -159,6 +159,32 @@ const shipyard: Record<ProviderId, Ship> = {
     a.box(hull, 0, .89, 0, .79, .11, .79);
     g.box(glow, 0, .96, 0, .46, .065, .46);
   },
+  avrea(b, a, g, { hull, trim, glow }) {
+    b.loft(hull, [[-1.1, .89, .17, .68], [-.45, 1.34, 0, .94], [.63, 1.24, .07, .86],
+      [1.31, .72, .24, .61]], .3);
+    a.loft(trim, [[-.18, 1.09, .73, 1.13], [.34, 1.08, .75, 1.18], [.89, .79, .65, .73]], .3);
+    for (const s of sides) {
+      b.plate(hull, .37, .24, [[s * .43, .74], [s * 1.29, -.62], [s * 1.19, -1.02], [s * .41, -.5]]);
+      a.part("cylinder", "#DEA752", s * .46, 1.11, -.15, .37, .29, .39, halfPi);
+      g.box(glow, s * .17, .77, .91, .38, .072, .085, 0, -s * .46);
+      g.box(glow, s * .26, .41, -1.12, .28, .17, .1);
+    }
+  },
+  archil(b, a, g, { hull, trim, glow }) {
+    b.part("cylinder", hull, 0, .14, 0, 2.23, .28, 2.23);
+    b.part("cylinder", trim, 0, .32, 0, 2.07, .19, 2.07);
+    b.part("cylinder", hull, 0, .51, 0, 2.23, .22, 2.23);
+    b.part("cylinder", trim, 0, .64, 0, 1.6, .09, 1.6);
+    a.box("#F4A59B", 0, .72, .31, .18, .08, .79);
+    g.part("taper", glow, 0, .78, 0, .46, .16, .46);
+    const arch = new Builder();
+    for (const s of sides) {
+      arch.loft(hull, [[.32, .37, -.32, .32, s * .99], [1.03, .41, -.32, .32, s * .92],
+        [1.56, .48, -.32, .32, s * .57], [1.77, .32, -.32, .32, s * .44]], 0);
+    }
+    arch.box(hull, 0, 0, 1.6, .89, .64, .34);
+    b.add(arch, 0, 0, 0, 1, 0, -halfPi);
+  },
 };
 
 export function model(id: ProviderId) {
@@ -169,6 +195,6 @@ export function model(id: ProviderId) {
     geometry.computeBoundingBox();
     return geometry.boundingBox!.max.y;
   }));
-  const orbit = id === "superserve" || id === "styne" || id === "celesto";
+  const orbit = id === "superserve" || id === "styne" || id === "celesto" || id === "archil";
   return { body, moving, glow, height, orbit };
 }

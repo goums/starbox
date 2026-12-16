@@ -3,6 +3,7 @@ import {
   Vector3, WebGLRenderer,
 } from "three";
 import type { ProviderId, Unit } from "../types";
+import { sectorKey } from "../zones";
 import type { Battlefield, BattlefieldOptions } from "./Battlefield.contract";
 import { actor, type Actor, createArmy } from "./army";
 import { backdrop } from "./backdrop";
@@ -82,23 +83,27 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
       return;
     }
     const base = map.bases.find(b => (b.key || "Unassigned") === id);
-    if (base) {
+    const cluster = map.sectors.find(s => sectorKey(s.name) === id);
+    const target = cluster ? { x: cluster.x, z: cluster.z, halfWidth: cluster.width, radius: cluster.depth + 6 } : base;
+    if (target) {
       const side = Math.abs(Math.sin(rig.yaw)), front = Math.abs(Math.cos(rig.yaw));
-      const z = front * base.radius + side * base.halfWidth, x = front * base.halfWidth + side * base.radius;
-      rig.moveTo(base, Math.max(4.65 * z, 4.9 * x / rig.camera.aspect + .6 * z));
+      const z = front * target.radius + side * target.halfWidth, x = front * target.halfWidth + side * target.radius;
+      rig.moveTo(target, Math.max((cluster ? 4 : 4.65) * z, 4.9 * x / rig.camera.aspect + .6 * z));
     }
   }
   function resize() {
     const w = Math.max(container.clientWidth, 1), h = Math.max(container.clientHeight, 1);
+    const reflow = (rig.camera.aspect < 1) !== (w < h) && map.sectors.length > 1;
     effects.resize(w, h);
     rig.resize(w, h); hud.resize(w, h);
+    if (reflow) setUnits(map.bases.flatMap(b => b.members));
   }
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   resize();
   function setUnits(units: Unit[]) {
     const first = !map.bases.length;
-    const nextMap = layout(units);
+    const nextMap = layout(units, rig.camera.aspect < 1);
     const next = JSON.stringify(nextMap.bases.map(b => [b.key, b.x, b.z, b.radius, b.color, b.scale]));
     if (next !== signature) {
       signature = next;

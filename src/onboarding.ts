@@ -1,4 +1,4 @@
-import { feedSource, isStale, LOOPBACK_FEED, type Feeds, type Subscription } from "./feeds";
+import { feedSource, isStale, isUpcoming, LOOPBACK_FEED, type Feeds, type Subscription } from "./feeds";
 import type { ProviderStatus } from "./feed";
 import { BY_ID } from "./providers";
 
@@ -14,8 +14,9 @@ export function providerDescription(p: ProviderStatus) {
   return `${BY_ID[p.id].name}: ${p.status} · ${p.live} live · ${p.recent} recent · last OK ${p.at ? age(p.at * 60_000) : "never"}`;
 }
 
-function statusText(s: Subscription) {
+export function statusText(s: Subscription) {
   if (!s.enabled) return "Off";
+  if (isUpcoming(s)) return "Offline · coming soon";
   if (s.error) return isStale(s) ? `Stale · ${s.error}` : s.error;
   if (isStale(s)) return "Stale";
   return s.data ? "OK" : "Connecting…";
@@ -27,7 +28,7 @@ export function feedsDialog(feeds: Feeds, embedded: boolean) {
   dialog.setAttribute("aria-labelledby", "feeds-title");
   dialog.innerHTML = `<form method="dialog"><button aria-label="Close feeds">×</button></form>
     <h2 id="feeds-title">Feeds</h2>
-    <p>Each feed brings an anonymous snapshot of a sandbox fleet into this sector.</p>
+    <p>Each feed shows an anonymous snapshot of a sandbox fleet in its own sector.</p>
     <div id="feed-list"></div>
     ${embedded ? "" : `<form id="feed-add">
       <h3>Add a feed</h3>
@@ -91,7 +92,7 @@ export function feedsDialog(feeds: Feeds, embedded: boolean) {
     list.append(item);
     return () => {
       status.textContent = s ? statusText(s) : feeds.demoEnabled ? "On" : "Off";
-      status.className = "feed-status " + (!toggle.checked ? "off" : s?.error ? "failed" : s && isStale(s) ? "stale" : "ok");
+      status.className = "feed-status " + (!toggle.checked || (s && isUpcoming(s)) ? "off" : s?.error ? "failed" : s && isStale(s) ? "stale" : "ok");
       detail.textContent = s?.data ? `${s.data.units.length} units · updated ${age(Date.parse(s.data.generatedAt))}` :
         s?.lastOk ? `Last received ${age(s.lastOk)}` : "";
     };

@@ -1,14 +1,14 @@
 # ✦ Starbox
 
-Every sandbox/VM you have running, across 13 sandbox providers, as ships in a 3D real-time-strategy space scene inspired by classic space-platform maps: each project is a command station on a metal deck platform, platforms are joined by bridges, every sandbox is a ship parked or flying around its base, and unassigned sandboxes sit on a damaged salvage platform. A fixed-angle RTS camera and a bottom console (sector map, selection portrait and info, command card) round it out. All art is original.
+Every sandbox/VM you have running, across 15 sandbox providers, as ships in a 3D real-time-strategy space scene inspired by classic space-platform maps: each project is a command station on a metal deck platform, platforms are joined by bridges, every sandbox is a ship parked or flying around its base, and unassigned sandboxes sit on a damaged salvage platform. A fixed-angle RTS camera and a bottom console (sector map, selection portrait and info, command card) round it out. All art is original.
 
 ![Starbox space fleet](docs/overview.jpg)
 
 Each provider flies its own original ship, drawn to evoke the brand (palette, mascot or logo motif), not copied from it:
 
-![The 13 provider ships](docs/ships.jpg)
+![The 15 provider ships](docs/ships.jpg)
 
-**Hosted:** https://goums.github.io/starbox/ (path `/simbox/` until the rename is live). It opens on the live ci-router staging feed (`https://feed.stg.ci-router.com/feed.json`, set in the Pages workflow via the `STARBOX_FEEDS` repository variable or its built-in default); the built-in Demo and any other feed can be added from the Feeds dialog.
+**Hosted:** https://goums.github.io/starbox/ (path `/simbox/` until the rename is live). It opens on the two live ci-router feeds, staging (`https://feed.stg.ci-router.com/feed.json`) and production (`https://feed.ci-router.com/feed.json`, shown as "offline · coming soon" until its release ships), each in its own labelled sector with the HUD split per feed. They are set in the Pages workflow via the `STARBOX_FEEDS` repository variable (`name=url,name=url`) or its built-in default; the built-in Demo and any other feed can be added from the Feeds dialog.
 
 ## Architecture: producer and feeds
 
@@ -28,7 +28,7 @@ providers' list APIs -> producer (keys, in memory) -> GET /feed.json -> Starbox 
    ```
    BRIQ_API_KEY=... MUNITO_API_KEY=... npx github:goums/starbox feed
    ```
-   It serves `http://127.0.0.1:8787/feed.json` (and `/healthz`, nothing else), reading keys from the environment or `--env FILE`. A second key set for the same provider (say a staging account): `MUNITO_API_KEY__PROD=...`. Group labels are published only through `FEED_ZONE_MAP` (see FEED.md).
+   It serves `http://127.0.0.1:8787/feed.json` (and `/healthz`, nothing else), reading keys from the environment or `--env FILE`. A second key set for the same provider (say a staging account): `MUNITO_API_KEY__PROD=...`. Group labels are published only through `FEED_ZONE_MAP` (see FEED.md). To split one set of provider accounts into several feeds (staging and production), use `FEED_ZONE_INCLUDE` / `FEED_ZONE_EXCLUDE` (and `FEED_ZONE_FROM_NAME` for providers that give a unit no zone).
 2. **Open Starbox** (the hosted page, `npm run dev`, or the built `dist/`), press the feeds button (or K), and click **Connect http://127.0.0.1:8787/feed.json**. A hosted https page reading a loopback feed is a "local network" request: Chrome may ask for permission (an unattended or headless Chrome shows nothing and the request times out), and Safari blocks it. If it does not connect, open Starbox from `npm run dev` or any local `http://127.0.0.1` copy of `dist/`, which always works.
 
 Docker: `docker build -t starbox-feed . && docker run -p 8787:8787 -e MUNITO_API_KEY starbox-feed` (distroless, non-root, read-only filesystem friendly).
@@ -62,6 +62,8 @@ Each platform is a **zone**: the project key Starbox derives for every sandbox. 
 | Orble | `project` |
 | Depot | organization |
 | Styne | metadata `project`, then `repo` |
+| Avrea | `repository_full_name` (kind repo); otherwise none |
+| Archil | none (the list API has no label or metadata) |
 
 Sandboxes with none of these but a shared name prefix (two or more units, e.g. `api-…`) are grouped as `name prefix`; the rest go to the Unassigned salvage platform. `npx github:goums/starbox --inspect-zones` prints, per provider, the zone names found (id-like segments masked, e.g. `ci-router-stg-<id>`) with the field that produced each.
 
@@ -149,7 +151,7 @@ To build your own copy of the frontend: `STARBOX_BASE=/admin/starbox/ VITE_STARB
 
 - One unit model per provider (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…), scaled by vCPU/RAM.
 - Click a unit: a voice line (Web Speech API, per-provider pitch/rate, state-aware lines) and the console shows its portrait, provider, id, size, state, uptime, region and metadata. Hotkeys: F focus, N next base, I cycle idle units, H reset camera, R refresh, T stopped toggle, K providers, M mute, ? help; WASD/drag pan, wheel zoom, Q/E rotate.
-- Bubbles for sleeping / deploying / running (and the current command when a provider exposes it; none of the 13 list APIs do today).
+- Bubbles for sleeping / deploying / running (and the current command when a provider exposes it; none of the 15 list APIs do today).
 - Units grouped into **bases** by project (label, metadata, repo or shared name prefix); the rest gather in the Unassigned debris field.
 - Polling refresh; units spawn and despawn with animations. Demo mode (button in the UI, or `?demo=1`) works without any key.
 
@@ -157,7 +159,7 @@ To build your own copy of the frontend: `STARBOX_BASE=/admin/starbox/ VITE_STARB
 
 ## Providers
 
-boat, munito, briq, instabox, luxor, agents37, run.cloud, lizard, celesto, superserve, orble, depot, styne. [`PROVIDERS.md`](PROVIDERS.md) has the API docs, auth, list endpoint, field mapping and CORS probe results for each. The adapters were written from docs and SDKs and are unit-tested against documented response shapes; they have not yet been validated against real accounts, so please report mismatches. Optional per-provider scoping variables (`LUXOR_WORKSPACE_ID`, `LIZARD_PROJECT_ID`, `ORBLE_PROJECT`, `DEPOT_ORG_ID`) are in `.env.example`.
+boat, munito, briq, instabox, luxor, agents37, run.cloud, lizard, celesto, superserve, orble, depot, styne, avrea, archil. [`PROVIDERS.md`](PROVIDERS.md) has the API docs, auth, list endpoint, field mapping and CORS probe results for each. The adapters were written from docs and SDKs and are unit-tested against documented response shapes; they have not yet been validated against real accounts, so please report mismatches. Optional per-provider scoping variables (`LUXOR_WORKSPACE_ID`, `LIZARD_PROJECT_ID`, `ORBLE_PROJECT`, `DEPOT_ORG_ID`) are in `.env.example`.
 
 ## Develop
 

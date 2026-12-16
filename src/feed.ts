@@ -52,10 +52,13 @@ export function parseFeed(json: unknown, feedKey = "feed"): Feed {
     Number.isFinite(Date.parse(generatedAt)) && new Date(generatedAt).toISOString() === generatedAt.replace("Z", ".000Z"), "generatedAt");
   const intervalSeconds = integer(doc.intervalSeconds, 86_400, "intervalSeconds", 1);
   const recentMinutes = integer(doc.recentMinutes, 10_080, "recentMinutes");
-  check(Array.isArray(providers) && providers.length === PROVIDERS.length, "providers length");
-  const statuses = PROVIDERS.map(({ id }, i): ProviderStatus => {
-    const p = record(providers[i], ["id", "status", "live", "recent", "at"], `providers[${i}]`);
-    check(p.id === id, "provider id or order");
+  check(Array.isArray(providers) && providers.length > 0 && providers.length <= MAX_UNITS, "providers length");
+  const seen = new Set<string>();
+  const statuses = providers.map((item, i) => {
+    const p = record(item, ["id", "status", "live", "recent", "at"], `providers[${i}]`);
+    check(typeof p.id === "string" && p.id.length > 0 && !seen.has(p.id), "provider id");
+    seen.add(p.id);
+    const id = PROVIDERS.find(provider => provider.id === p.id)?.id;
     const status = STATUSES.find(s => s === p.status);
     check(status, "provider status");
     return { id, status, live: integer(p.live, MAX_UNITS, "live"), recent: integer(p.recent, MAX_UNITS, "recent"), at: integer(p.at, MAX_MINUTE, "at") };
@@ -79,17 +82,18 @@ export function parseFeed(json: unknown, feedKey = "feed"): Feed {
     ids.add(id);
     check(typeof memory === "number" && memory >= 0 && memory <= 65_536 && Number.isInteger(memory * 10), "memory");
     const zone = zones[integer(col.z[i], zones.length - 1, "zone index")];
-    units.push({
-      id: `${feedKey}:${id}`, providerId: id, name: `sbx-${id.slice(0, 6)}`,
-      provider: statuses[integer(col.p[i], statuses.length - 1, "provider index")].id,
+    const provider = statuses[integer(col.p[i], statuses.length - 1, "provider index")].id;
+    const fields = {
       state: STATES[integer(col.s[i], STATES.length - 1, "state")],
       vcpu: integer(col.c[i], 4096, "vCPU") || undefined, memGb: memory || undefined,
       project: zone === "unassigned" ? undefined : zone,
       projectSource: KINDS[integer(col.k[i], KINDS.length - 1, "source kind")],
       createdAt: timestamp(col.a[i], "started"), stoppedAt: timestamp(col.e[i], "stopped"),
-    });
+    };
+    if (provider) units.push({ id: `${feedKey}:${id}`, providerId: id, name: `sbx-${id.slice(0, 6)}`, provider, ...fields });
   }
-  return { generatedAt, intervalSeconds, recentMinutes, providers: statuses, units };
+  const known = statuses.filter((p): p is ProviderStatus => p.id !== undefined);
+  return { generatedAt, intervalSeconds, recentMinutes, providers: known, units };
 }
 
 export function providerTotals(feeds: Feed[]): Map<ProviderId, ProviderStatus> {

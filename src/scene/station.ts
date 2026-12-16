@@ -118,7 +118,7 @@ export function stations(map: Layout) {
     }
   }
   for (const damaged of [false, true]) {
-    const sites = map.bases.filter(b => (b.key === "") === damaged);
+    const sites = map.bases.filter(b => (b.zone === "") === damaged);
     if (!sites.length) continue;
     function place(i: number, station = false) {
       const b = sites[i];

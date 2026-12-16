@@ -23,7 +23,7 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          VITE_STARBOX_FEEDS: ${{ vars.STARBOX_FEEDS || 'ci-router=https://feed.stg.ci-router.com/feed.json' }}
+          VITE_STARBOX_FEEDS: ${{ vars.STARBOX_FEEDS || 'ci-router staging=https://feed.stg.ci-router.com/feed.json,ci-router production=https://feed.ci-router.com/feed.json' }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true

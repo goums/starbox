@@ -73,8 +73,10 @@ if (single) {
   document.querySelector("nav span")!.outerHTML = `<a href="ships.html">← All ships</a>`;
   row([single]);
 } else {
-  row(ids.slice(0, 7));
-  row(ids.slice(7));
+  document.querySelector("nav span")!.textContent = `${ids.length} providers`;
+  const split = Math.ceil(ids.length / 2);
+  row(ids.slice(0, split));
+  row(ids.slice(split));
   main.insertAdjacentHTML("beforeend", "<footer>Flight scale<span>48 px</span></footer>");
   row(ids, true);
 }

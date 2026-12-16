@@ -1,11 +1,12 @@
 import type { ProviderId, Unit, UnitState } from "./types";
+import { PROVIDERS } from "./providers";
 
-const PROVIDERS: ProviderId[] = ["boat","munito","briq","instabox","luxor","agents37","runcloud","lizard","celesto","superserve","orble","depot","styne"];
 const PROJECTS = ["api-gateway","web-frontend","ml-training","data-pipeline","mobile-app","docs-site","nightly-ci","billing-core"];
 /** The provider field each adapter derives the zone from (demo mirrors the real adapters). */
 const SOURCES: Partial<Record<ProviderId, string>> = {
   boat: "project", munito: "env", briq: "stack", instabox: "repo", luxor: "workspace", agents37: "template",
   runcloud: "fleet", lizard: "template", superserve: "project", orble: "project", depot: "org", styne: "project",
+  avrea: "repo",
 };
 const CI_ZONES = ["production", "staging", "scratch", "default", "ci-router-stg-7f3a9c21d84e", "run_01JHXQ8ZK4M2W9T6B3N5", "snap-0a1b2c3d4e5f6a7b"];
 const CI_PROVIDERS = new Set<ProviderId>(["munito", "orble", "lizard", "runcloud"]);
@@ -21,7 +22,7 @@ export class DemoFleet {
   private counter = 0;
   constructor(seed = 37, perProvider = 11) {
     this.r = rng(seed);
-    for (const p of PROVIDERS) {
+    for (const { id: p } of PROVIDERS) {
       const n = Math.max(3, Math.round(perProvider * (0.55 + this.r() * 0.9)));
       for (let i = 0; i < n; i++) this.spawn(p, true);
     }
@@ -31,7 +32,7 @@ export class DemoFleet {
     const r = this.r;
     const [vcpu, memGb] = this.pick(SIZES);
     const projectRoll = r();
-    const project = projectRoll < 0.18 ? undefined : CI_PROVIDERS.has(provider) ? this.pick(CI_ZONES) : this.pick(PROJECTS);
+    const project = provider === "archil" || projectRoll < 0.18 ? undefined : CI_PROVIDERS.has(provider) ? this.pick(CI_ZONES) : this.pick(PROJECTS);
     const state: UnitState = initial ? (r() < 0.2 ? "stopped" : r() < 0.62 ? "running" : r() < 0.55 ? "sleeping" : r() < 0.8 ? "deploying" : "error") : "deploying";
     const idn = (++this.counter).toString(36).padStart(3, "0");
     const providerId = `${provider.slice(0, 3)}_${Math.floor(r() * 1e6).toString(36)}${idn}`;
@@ -53,7 +54,7 @@ export class DemoFleet {
   tick(): Unit[] {
     const all = [...this.units.values()];
     const roll = this.r();
-    if (roll < 0.22 || all.length < 40) this.spawn(this.pick(PROVIDERS));
+    if (roll < 0.22 || all.length < 40) this.spawn(this.pick(PROVIDERS).id);
     else if (roll < 0.36) { const u = this.pick(all); this.units.delete(u.id); }
     else {
       const u = this.pick(all);

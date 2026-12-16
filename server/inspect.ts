@@ -15,6 +15,11 @@ export function shapeOf(v: unknown, depth = 0): unknown {
 export function firstItem(body: unknown): { path: string; item: unknown; envelope: unknown } | undefined {
   if (Array.isArray(body)) return body.length ? { path: "[0]", item: body[0], envelope: "bare array, no envelope" } : undefined;
   if (body && typeof body === "object") {
+    const inner = (body as { data?: unknown }).data;
+    if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+      const hit = firstItem(inner);
+      if (hit) return { ...hit, path: `data.${hit.path}` };
+    }
     for (const [k, v] of Object.entries(body)) {
       if (Array.isArray(v) && v.length && typeof v[0] === "object") {
         return { path: `${k}[0]`, item: v[0], envelope: shapeOf(Object.fromEntries(Object.entries(body).filter(([key]) => key !== k))) };
@@ -54,7 +59,7 @@ export async function inspectAll(env: Record<string, string | undefined>, log: (
   log("Starbox --inspect: redacted shapes only (key names and value types, no values; with --inspect-zones also the zone names with id-like segments masked; rawStates is the provider's state vocabulary).\n");
   for (const id of configured) {
     let first: ReturnType<typeof firstItem>;
-    setTap((_url, body) => { first ??= firstItem(body); });
+    setTap((url, body) => { if (!/\/(service-tokens\/self|users\/me\/organizations)(\?|$)/.test(url)) first ??= firstItem(body); });
     const started = Date.now();
     try {
       const units = await ADAPTERS[id].list(credsFromEnv(id, env)!, AbortSignal.timeout(120_000));

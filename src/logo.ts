@@ -16,6 +16,8 @@ const shapes: Record<ProviderId, (c: string, t: string) => string> = {
   orble: c => `<path fill="${c}" fill-rule="evenodd" d="M5 3h14v5h3v4h-3v3H5v-3H2V8h3zM8 7v4h3V7zm5 0v4h3V7zM3 17h8v4H3zm10 0h8v4h-8z"/>`,
   depot: (c, t) => `<path fill="${c}" d="M2 3h5l3 9v9l-8-9zm20 0h-5l-3 9v9l8-9z"/><path fill="${t}" d="M10 5h4l-2 15z"/>`,
   styne: (c, t) => `<path fill="${c}" d="M6 3h9v5H9zm15 3v9h-5V9zm-3 15H9v-5h6zM3 18V9h5v6z"/><path fill="${t}" d="M10 10h4v4h-4z"/>`,
+  avrea: (c, t) => `<path fill="${c}" d="M2 20v-5L8 6V3h3v4h2V3h3v3l6 9v5l-6-4-4 6-4-6z"/><path stroke="${t}" stroke-width="2" fill="none" d="m8 11 4 3 4-3"/>`,
+  archil: (c, t) => `<path stroke="${c}" stroke-width="3" fill="none" d="M4 13V9a8 7 0 0 1 16 0v4M3 17q9 6 18 0"/><ellipse fill="${c}" cx="12" cy="13" rx="10" ry="3.5"/><ellipse fill="${t}" cx="12" cy="13" rx="3" ry="1.5"/>`,
 };
 
 export function logoSvg(id: ProviderId, size = 20): string {

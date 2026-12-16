@@ -24,7 +24,7 @@ test("getFleet lists configured providers once; secrets never appear", async () 
   const snap = await getFleet({ briq: SECRET });
   assert.equal(snap.simbox, 1);
   assert.equal(snap.starbox, 1);
-  assert.equal(snap.providers.length, 13);
+  assert.equal(snap.providers.length, 15);
   assert.equal(snap.providers.find((p) => p.id === "briq")!.state, "ok");
   assert.equal(snap.providers.find((p) => p.id === "boat")!.state, "not-configured");
   assert.equal(snap.units.length, 1);
@@ -59,7 +59,7 @@ test("Node handler works as plain http handler and calls next() when it does not
   const port = (server.address() as any).port;
   const a = await realFetch(`http://127.0.0.1:${port}/x/api/fleet`);
   assert.equal(a.status, 200);
-  assert.equal(((await a.json()) as any).providers.length, 13);
+  assert.equal(((await a.json()) as any).providers.length, 15);
   assert.equal((await realFetch(`http://127.0.0.1:${port}/other`)).status, 418);
 });
 

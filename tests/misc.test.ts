@@ -13,7 +13,7 @@ test(".env.example lists every provider variable", () => {
     assert.match(text, new RegExp(`^${spec.key}=`, "m"), spec.key);
     for (const v of Object.values(spec.extra ?? {})) assert.match(text, new RegExp(`^# ${v}=`, "m"), v);
   }
-  assert.equal(Object.keys(ENV_SPECS).length, 13);
+  assert.equal(Object.keys(ENV_SPECS).length, 15);
 });
 
 test("parseEnv handles quotes, comments and export", () => {
@@ -56,4 +56,11 @@ test("inspectAll prints the raw first item shape without any values", async () =
   assert.match(out, /"stack": "string"/);
   assert.ok(!out.includes("very-secret-briq-id") && !out.includes("key_abcdef123456"));
   assert.match(out, /"rawStates"/);
+});
+
+test("inspect: firstItem looks inside a data envelope and finds the list, not the envelope fields", async () => {
+  const { firstItem } = await import("../server/inspect");
+  const hit = firstItem({ success: true, data: { sandboxes: [{ sandbox_id: "x", status: "running" }] } });
+  assert.equal(hit?.path, "data.sandboxes[0]");
+  assert.equal(firstItem({ sandboxes: [{ id: "x" }], pageInfo: {} })?.path, "sandboxes[0]");
 });

@@ -77,6 +77,16 @@ export const brands: Record<ProviderId, Brand> = {
     label: "Survey Iris", motif: "Four apricot vanes sweep around a square research sensor.",
     tagline: "Company records and RL environments",
   },
+  avrea: {
+    name: "Avrea", chip: "#DEA752", hull: "#D88D26", trim: "#5D3B20", glow: "#D9FA99",
+    label: "Sprint Courier", motif: "A golden runner with twin ear intakes, swept fins and green check lights.",
+    tagline: "From code to production, faster",
+  },
+  archil: {
+    name: "Archil", chip: "#F4A59B", hull: "#CA5551", trim: "#1E1918", glow: "#FFF4EF",
+    label: "Archive Ark", motif: "A coral vault spans twin disk platters and a spinning read head.",
+    tagline: "The serverless runtime for intelligence.",
+  },
 };
 
 export const colors = Object.fromEntries(

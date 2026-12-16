@@ -1,7 +1,7 @@
-import { shortZone, zoneSubtitle, zoneTitle, ZONE_EVENT } from "../zones";
+import { SECTOR_EVENT, shortZone, zoneSubtitle, zoneTitle, ZONE_EVENT } from "../zones";
 import { type PerspectiveCamera, Vector3 } from "three";
 import type { Unit, UnitState } from "../types";
-import { type Base, type Layout, type Point, clamp, colors, corner, outline, tau } from "./layout";
+import { type Base, type Layout, type Point, clamp, colors, corner, outline, sectorColor, tau } from "./layout";
 
 const stateColors: Record<UnitState, string> = {
   running: "#5ef2ca", sleeping: "#b5c9ef", error: "#ff665f", deploying: "#65daff",
@@ -22,6 +22,13 @@ const css = `
   width:10px; height:6px; clip-path:polygon(0 0,100% 0,50% 100%); background:#83dfffad; }
 .rts-base b { color:var(--flag); font:600 12px/17px ui-monospace,monospace; border-left:1px solid #70cdf04f; padding-left:8px; }
 .rts-base { pointer-events:auto; cursor:pointer; }
+.rts-sector { position:absolute; top:0; left:0; display:flex; align-items:center; gap:12px; cursor:pointer;
+  transform-origin:bottom center; font:600 16px/1.5 ui-monospace,monospace; letter-spacing:.035em;
+  color:var(--flag); text-shadow:0 1px 4px #030713,0 0 14px color-mix(in srgb,var(--flag) 42%,transparent); }
+.rts-sector span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:min(315px,39vw); }
+.rts-sector::before,.rts-sector::after { content:""; width:clamp(12px,4vw,70px); height:1px; background:linear-gradient(90deg,transparent,var(--flag)); }
+.rts-sector::after { transform:rotate(180deg); }
+.rts-sector:hover { color:white; }
 .rts-base .zn { display:flex; flex-direction:column; gap:3px; max-width:184px; }
 .rts-base .zn em { font-style:normal; overflow:hidden; text-overflow:ellipsis; }
 .rts-base .zn small { font:500 9.5px/1 ui-monospace,monospace; letter-spacing:.05em; text-transform:uppercase; color:#8fb4c8; overflow:hidden; text-overflow:ellipsis; }
@@ -47,6 +54,7 @@ const css = `
 .rts-hud .rts-minimap { position:absolute; bottom:18px; left:18px; width:240px; height:144px;
   border:1px solid #68d6faab; z-index:4; }
 @media(max-width:600px) {
+  .rts-sector span { max-width:75vw; }
   .rts-hud .rts-minimap { width:145px; height:87px; bottom:13px; left:13px }
   .rts-base { gap:5px; padding:4px 6px; font-size:14px; }
   .rts-base span, .rts-base .zn { max-width:74px; }
@@ -91,6 +99,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
   mini.onpointerdown = e => { mini.setPointerCapture(e.pointerId); place(e); };
   mini.onpointermove = e => { if (mini.hasPointerCapture(e.pointerId)) place(e); };
   const bubbles = new Map<string, Element>(), labels = new Map<string, Element>();
+  const headers = new Map<Element, Point & { radius: number }>();
   function item(name: string) {
     const el = document.createElement("div"); el.className = "rts-" + name;
     overlay.append(el);
@@ -107,6 +116,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
   };
   function display(el: Element, x: number, y: number, scale: number, alpha = 1) {
     el.style.opacity = String(alpha);
+    if (el.className === "rts-base" || el.className === "rts-sector") el.style.pointerEvents = alpha ? "auto" : "none";
     if (alpha > 0) el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%) scale(${scale.toFixed(2)})`;
   }
   function bubble(u: Unit) {
@@ -195,6 +205,22 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         g.beginPath(); g.moveTo(mx(a.x), mz(a.z)); g.lineTo(mx(b.x), mz(b.z)); g.stroke();
       }
       const alive = new Set<string>();
+      for (const el of headers.keys()) el.remove();
+      headers.clear();
+      for (const s of map.sectors) {
+        const el = item("sector"), text = document.createElement("span");
+        const color = sectorColor(s.name);
+        el.style.setProperty("--flag", color);
+        el.title = `Focus ${s.name}`;
+        text.textContent = s.name;
+        el.append(text);
+        el.onclick = () => window.dispatchEvent(new CustomEvent(SECTOR_EVENT, { detail: { name: s.name } }));
+        headers.set(el, { x: s.x, z: s.z - s.depth, radius: 60 + Math.min(s.name.length, 32) * 5 });
+        g.save();
+        g.setLineDash([9, 7]); g.strokeStyle = color + "a0"; g.lineWidth = 2;
+        g.strokeRect(mx(s.x - s.width - 3), mz(s.z - s.depth - 3), 2 * (s.width + 3) * scale, 2 * (s.depth + 3) * scale);
+        g.restore();
+      }
       for (const el of labels.values()) el.remove();
       labels.clear();
       for (const b of bases) {
@@ -213,9 +239,9 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         const name = document.createElement("span"), badge = document.createElement("b");
         name.className = "zn";
         const title = document.createElement("em"), sub = document.createElement("small");
-        title.textContent = b.key ? shortZone(b.key) : "Unassigned"; sub.textContent = zoneSubtitle(b.key, b.members);
+        title.textContent = b.zone ? shortZone(b.zone) : "Unassigned"; sub.textContent = zoneSubtitle(b.zone, b.members);
         name.append(title, sub); badge.textContent = String(count);
-        el.title = zoneTitle(b.key, b.members) + "\nClick for details";
+        el.title = zoneTitle(b.zone, b.members) + "\nClick for details";
         el.addEventListener("click", () => window.dispatchEvent(new CustomEvent(ZONE_EVENT, { detail: { key: b.key } })));
         el.append(name, badge); labels.set(b.key, el);
       }
@@ -225,13 +251,20 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
            hover: string | null, point: (x: number, y: number) => Point, t: number) {
       count = 0; used.clear();
       const size = clamp(Math.min(width / 880, height / 690), .72, 1);
+      for (const [el, anchor] of headers) {
+        const p = project(anchor, 0);
+        const y = Math.max(26, p.y - 46 * size);
+        const hide = p.behind || p.y < 0 || y > height + 40;
+        display(el, p.x, y, size, hide ? 0 : 1);
+        if (!hide) reserve(p.x, y, anchor.radius * size, 25);
+      }
       for (const b of bases) {
         const el = labels.get(b.key);
         if (!el) continue;
         const p = project(b, 0);
         const pixels = height * camera.projectionMatrix.elements[5] / (2 * camera.position.distanceTo(temp.set(b.x, 0, b.z)));
-        const r = (width <= 600 ? 60 : 37 + Math.min(20, (b.key || "Unassigned").length) * 3.8) * size;
-        const y = Math.max(30, p.y - b.radius * pixels * .74);
+        const r = (width <= 600 ? 60 : 37 + Math.min(20, (b.zone || "Unassigned").length) * 3.8) * size;
+        const y = Math.max(headers.size ? 65 : 30, p.y - b.radius * pixels * .74);
         const hide = p.behind || p.y < 0 || y > height + 50 || collision(p.x, y, r) || pixels > 58;
         display(el, p.x, y - 5, size, hide ? 0 : 1);
         if (!hide) {
