@@ -1,117 +1,128 @@
-import { logoSvg } from "./logo";
-import { PROVIDERS } from "./providers";
-import { startOAuth } from "./oauth";
-import * as store from "./store";
-import type { Settings } from "./store";
-import type { ProviderId } from "./types";
-import { ENV_SPECS } from "./envVars";
-import type { LocalSnapshot } from "./local";
+import { feedSource, isStale, LOOPBACK_FEED, type Feeds, type Subscription } from "./feeds";
+import type { ProviderStatus } from "./feed";
+import { BY_ID } from "./providers";
 
-export const REPO_URL = "https://github.com/goums/starbox";
-export const LOCAL_CMD = "npx github:goums/starbox";
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-
-export interface OnboardingHooks { onDemo(): void; onStart(): void; onClose(): void; toast(msg: string, color?: string): void; }
-
-export function showOnboarding(root: HTMLElement, settings: Settings, hooks: OnboardingHooks, canClose: boolean) {
-  const render = () => {
-    const nKeys = Object.keys(settings.creds).length;
-    root.innerHTML = `
-    <div class="overlay"><div class="modal" role="dialog" aria-label="Providers and keys">
-      <h1>✦ SANDBOX RTS</h1>
-      <p class="lead">Every sandbox you run, as a fleet in orbit. Pick your providers, or just watch a demo fleet.</p>
-      <div class="localbox"><div><b>Want all 13 providers?</b> Run Starbox locally: it reads keys from a <code>.env</code> file, calls every provider from your machine (no CORS limits) and the keys never reach the browser.
-        <div class="cmd"><code id="ob-cmd">${LOCAL_CMD}</code><button id="ob-copy">Copy</button></div></div></div>
-      <div class="disclaimer" id="disclaimer">
-        <b>Frontend only.</b> This page is a static site on GitHub Pages: there is <b>no backend, no proxy and no analytics</b>.
-        Your keys are stored <b>only in this browser's localStorage</b> and are sent <b>only to each provider's own API</b>, straight from your browser.
-        Anyone with access to this browser profile can read them, so use read-scoped keys where the provider offers them.
-        Source: <a href="${REPO_URL}" target="_blank" rel="noopener">${REPO_URL.replace("https://", "")}</a>.
-        Many provider APIs do not send CORS headers and cannot be called from a browser page: those are flagged <span class="cors-badge needs" style="margin:0">needs CORS</span> below.
-      </div>
-      <div class="actions">
-        <button class="primary" id="ob-demo">▶ Enter demo mode</button>
-        <button class="primary" id="ob-start" ${nKeys ? "" : "disabled style='opacity:.5'"}>✦ Connect ${nKeys || "no"} provider${nKeys === 1 ? "" : "s"}</button>
-        <button class="danger" id="ob-forget">🗑 Forget all keys</button>
-        ${canClose ? '<button id="ob-close">Close</button>' : ""}
-        <span class="fine">${nKeys} key${nKeys === 1 ? "" : "s"} saved in this browser</span>
-      </div>
-      <div class="grid">${PROVIDERS.map((p) => {
-        const saved = settings.creds[p.id];
-        return `<div class="card ${saved ? "saved" : ""}" style="--c:${p.color}" data-p="${p.id}">
-          <header><span style="font-size:20px">${logoSvg(p.id, 22)}</span><b>${esc(p.name)}</b><span class="tag">${esc(p.tagline)}</span>
-            <span class="cors-badge ${p.cors === "ok" ? "ok" : "needs"}" title="${esc(p.corsNote)}">${p.cors === "ok" ? "CORS ✓" : "needs CORS"}</span></header>
-          ${p.oauth ? `<button class="oauth-btn" data-oauth="${p.id}">${esc(p.oauth.buttonLabel)}</button>
-            <div class="row"><input data-clientid="${p.id}" placeholder="OAuth client_id (if Boat gave you one)" value="${esc(settings.oauthClients?.[p.id] ?? "")}" autocomplete="off" /></div>
-            <div class="note">${esc(p.oauth.note)}</div><div class="note">…or paste an API key:</div>` : ""}
-          <div class="row"><input type="password" data-key="${p.id}" placeholder="${esc(p.keyPlaceholder)}" value="${esc(saved?.token ?? "")}" autocomplete="off" spellcheck="false" />
-            ${saved ? `<button data-clear="${p.id}" title="Forget this key">✕</button>` : ""}</div>
-          <div class="note">${saved ? `✓ saved${saved.via === "oauth" ? " (via sign-in)" : ""} — ` : ""}${esc(p.corsNote)}</div>
-          <div class="links"><a href="${p.docsUrl}" target="_blank" rel="noopener">API docs</a>${p.keysUrl ? `<a href="${p.keysUrl}" target="_blank" rel="noopener">Get a key</a>` : ""}<span class="fine">${esc(p.keyHeader)}</span></div>
-        </div>`;
-      }).join("")}</div>
-      <details class="adv"><summary>Advanced (optional)</summary>
-        <p class="fine">CORS proxy URL — <b>off by default</b>. If set, provider requests (including your key) are routed through <u>that proxy</u>, which can read them. Only use a proxy you run yourself. Use <code>{url}</code> as placeholder for the encoded target URL, otherwise it's appended.</p>
-        <div class="row"><input id="ob-proxy" placeholder="https://my-proxy.example/?u={url}" value="${esc(settings.proxyUrl ?? "")}" /></div>
-        <p class="fine">Refresh every <input id="ob-poll" type="number" min="5" max="300" value="${settings.pollSeconds}" style="width:70px;display:inline-block" /> seconds</p>
-      </details>
-    </div></div>`;
-
-    root.querySelector("#ob-copy")!.addEventListener("click", () => { void navigator.clipboard?.writeText(LOCAL_CMD); hooks.toast("Copied: " + LOCAL_CMD); });
-    root.querySelector("#ob-demo")!.addEventListener("click", () => { settings.demo = true; store.save(settings); hooks.onDemo(); root.innerHTML = ""; });
-    root.querySelector("#ob-start")?.addEventListener("click", () => { settings.demo = false; store.save(settings); hooks.onStart(); root.innerHTML = ""; });
-    root.querySelector("#ob-close")?.addEventListener("click", () => { store.save(settings); hooks.onClose(); root.innerHTML = ""; });
-    root.querySelector("#ob-forget")!.addEventListener("click", () => {
-      if (!confirm("Forget ALL saved keys, tokens and settings from this browser?")) return;
-      store.forgetAll();
-      settings.creds = {}; settings.demo = false; settings.proxyUrl = undefined; settings.oauthClients = {};
-      store.save(settings);
-      hooks.toast("All keys forgotten.");
-      render();
-    });
-    root.querySelectorAll<HTMLInputElement>("input[data-key]").forEach((inp) => {
-      inp.addEventListener("change", () => {
-        const id = inp.dataset.key as ProviderId;
-        const v = inp.value.trim();
-        if (v) settings.creds[id] = { token: v, via: "key" }; else delete settings.creds[id];
-        store.save(settings); render();
-      });
-    });
-    root.querySelectorAll<HTMLButtonElement>("button[data-clear]").forEach((b) => b.addEventListener("click", () => { delete settings.creds[b.dataset.clear as ProviderId]; store.save(settings); render(); }));
-    root.querySelectorAll<HTMLInputElement>("input[data-clientid]").forEach((inp) => inp.addEventListener("change", () => {
-      settings.oauthClients = { ...settings.oauthClients, [inp.dataset.clientid as ProviderId]: inp.value.trim() }; store.save(settings);
-    }));
-    root.querySelectorAll<HTMLButtonElement>("button[data-oauth]").forEach((b) => b.addEventListener("click", async () => {
-      const p = PROVIDERS.find((x) => x.id === b.dataset.oauth)!;
-      const cid = settings.oauthClients?.[p.id];
-      if (!cid && !p.oauth!.clientId && !p.oauth!.registrationUrl) {
-        hooks.toast(`${p.name} has no public OAuth client for this site yet. Paste a client_id from ${p.name}, or use an API key.`, p.color); return;
-      }
-      store.save(settings);
-      try { await startOAuth(p.id, p.oauth!, cid); } catch (e) { hooks.toast(String((e as Error).message), p.color); }
-    }));
-    root.querySelector<HTMLInputElement>("#ob-proxy")!.addEventListener("change", (e) => { settings.proxyUrl = (e.target as HTMLInputElement).value.trim() || undefined; store.save(settings); });
-    root.querySelector<HTMLInputElement>("#ob-poll")!.addEventListener("change", (e) => { settings.pollSeconds = Math.max(5, Number((e.target as HTMLInputElement).value) || 20); store.save(settings); });
-  };
-  render();
+function age(time: number) {
+  const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-export function showLocalProviders(root: HTMLElement, snap: LocalSnapshot, hooks: { onDemo(): void; onLive(): void }) {
-  const stateText = (st?: { state: string; message?: string }) => !st || st.state === "not-configured" ? `<span class="cors-badge needs">not configured</span>`
-    : st.state === "ok" ? `<span class="cors-badge ok">live</span>` : st.state === "loading" ? `<span class="cors-badge needs">…</span>`
-    : st.state === "auth" ? `<span class="cors-badge needs" style="background:#6b1f1a;color:#ffb4ac">key rejected</span>` : `<span class="cors-badge needs" style="background:#6b1f1a;color:#ffb4ac">error</span>`;
-  root.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Providers">
-    <h1>✦ LOCAL SERVER</h1>
-    <p class="lead">Keys live in the <code>.env</code> file next to where you started Starbox. They are read by the local Node server and never sent to this page.</p>
-    <div class="actions"><button class="primary" id="lp-close">Back to the fleet</button><button id="lp-demo">▶ Demo mode</button><button id="lp-live">📡 Live fleet</button></div>
-    <div class="grid">${PROVIDERS.map((p) => {
-      const st = snap.providers.find((x) => x.id === p.id);
-      const spec = ENV_SPECS[p.id];
-      return `<div class="card ${st?.configured ? "saved" : ""}" style="--c:${p.color}"><header><span style="font-size:20px">${logoSvg(p.id, 22)}</span><b>${esc(p.name)}</b>${stateText(st)}</header>
-        <div class="note">${st?.configured ? `${st.count} sandbox${st.count === 1 ? "" : "es"}${st.message ? " · " + esc(st.message) : ""}` : `Add <code>${esc(spec.key)}=…</code> to .env and restart`}</div>
-        <div class="links"><a href="${p.docsUrl}" target="_blank" rel="noopener">API docs</a>${p.keysUrl ? `<a href="${p.keysUrl}" target="_blank" rel="noopener">Get a key</a>` : ""}</div></div>`;
-    }).join("")}</div></div></div>`;
-  root.querySelector("#lp-close")!.addEventListener("click", () => { root.innerHTML = ""; });
-  root.querySelector("#lp-demo")!.addEventListener("click", () => { hooks.onDemo(); root.innerHTML = ""; });
-  root.querySelector("#lp-live")!.addEventListener("click", () => { hooks.onLive(); root.innerHTML = ""; });
+export function providerDescription(p: ProviderStatus) {
+  return `${BY_ID[p.id].name}: ${p.status} · ${p.live} live · ${p.recent} recent · last OK ${p.at ? age(p.at * 60_000) : "never"}`;
+}
+
+function statusText(s: Subscription) {
+  if (!s.enabled) return "Off";
+  if (s.error) return isStale(s) ? `Stale · ${s.error}` : s.error;
+  if (isStale(s)) return "Stale";
+  return s.data ? "OK" : "Connecting…";
+}
+
+export function feedsDialog(feeds: Feeds, embedded: boolean) {
+  const dialog = document.createElement("dialog");
+  dialog.id = "feeds";
+  dialog.setAttribute("aria-labelledby", "feeds-title");
+  dialog.innerHTML = `<form method="dialog"><button aria-label="Close feeds">×</button></form>
+    <h2 id="feeds-title">Feeds</h2>
+    <p>Each feed brings an anonymous snapshot of a sandbox fleet into this sector.</p>
+    <div id="feed-list"></div>
+    ${embedded ? "" : `<form id="feed-add">
+      <h3>Add a feed</h3>
+      <label>Feed URL<input type="url" name="url" placeholder="https://example.com/feed.json" required maxlength="2048" autocomplete="off"></label>
+      <label>Name <span>(optional)</span><input name="name" placeholder="My fleet" maxlength="40" autocomplete="off"></label>
+      <button class="primary">Add feed</button>
+      <div role="alert"></div>
+    </form>
+    <div id="suggestion"></div>
+    <div class="feed-help">Run a producer on your server <a href="https://github.com/goums/starbox/blob/main/FEED.md" target="_blank" rel="noopener noreferrer">Feed guide ↗</a>
+      <code>npx github:goums/starbox feed</code></div>`}`;
+  document.body.append(dialog);
+  const list = dialog.querySelector<HTMLElement>("#feed-list")!;
+  const form = dialog.querySelector<HTMLFormElement>("#feed-add");
+  const suggestion = dialog.querySelector<HTMLElement>("#suggestion");
+  if (form) form.onsubmit = event => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const source = feedSource(data.get("url"), data.get("name"));
+    const alert = form.querySelector<HTMLElement>("[role=alert]")!;
+    alert.textContent = !source ? "Enter an HTTP or HTTPS URL without credentials." :
+      !feeds.add(source) ? "This feed is already on the list." : "";
+    if (!alert.textContent) form.reset();
+  };
+
+  function row(s?: Subscription) {
+    const item = document.createElement("div");
+    item.className = "feed-row";
+    const label = document.createElement("label");
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.checked = s ? s.enabled : feeds.demoEnabled;
+    toggle.onchange = () => s ? feeds.toggle(s) : feeds.toggleDemo();
+    label.append(toggle, s?.name ?? "Demo");
+    const status = document.createElement("span");
+    status.className = "feed-status";
+    const info = document.createElement("div");
+    info.className = "feed-info";
+    info.textContent = s ? (s.legacy ? "Host application" : s.url) : "Built-in simulation";
+    info.title = info.textContent;
+    item.append(label, status, info);
+    if (s && !embedded) {
+      const remove = document.createElement("button");
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", `Remove ${s.name}`);
+      remove.onclick = () => feeds.remove(s);
+      item.append(remove);
+    }
+    const summary = document.createElement("div");
+    summary.className = "feed-summary";
+    const detail = document.createElement("span");
+    summary.append(detail);
+    for (const p of s?.data?.providers ?? []) {
+      const dot = document.createElement("i");
+      dot.className = `health ${p.status}`;
+      dot.title = providerDescription(p);
+      dot.setAttribute("aria-label", dot.title);
+      summary.append(dot);
+    }
+    if (s) item.append(summary);
+    list.append(item);
+    return () => {
+      status.textContent = s ? statusText(s) : feeds.demoEnabled ? "On" : "Off";
+      status.className = "feed-status " + (!toggle.checked ? "off" : s?.error ? "failed" : s && isStale(s) ? "stale" : "ok");
+      detail.textContent = s?.data ? `${s.data.units.length} units · updated ${age(Date.parse(s.data.generatedAt))}` :
+        s?.lastOk ? `Last received ${age(s.lastOk)}` : "";
+    };
+  }
+
+  let updates: (() => void)[] = [];
+  function update() {
+    if (!dialog.open) return;
+    list.replaceChildren();
+    updates = feeds.sources.map(s => row(s));
+    if (!embedded) updates.push(row());
+    else if (!feeds.sources.length) list.textContent = "No feeds configured by the host.";
+    updates.forEach(update => update());
+    if (suggestion) {
+      suggestion.replaceChildren();
+      if (["localhost", "127.0.0.1"].includes(location.hostname) && !feeds.sources.some(s => s.url === LOOPBACK_FEED)) {
+        const add = document.createElement("button");
+        add.textContent = `+ Connect ${LOOPBACK_FEED}`;
+        add.onclick = () => feeds.add({ name: "Local producer", url: LOOPBACK_FEED });
+        suggestion.append(add);
+      }
+    }
+  }
+  let timer: number;
+  dialog.onclose = () => { clearInterval(timer); updates = []; };
+  return {
+    open() {
+      dialog.showModal();
+      update();
+      timer = window.setInterval(() => updates.forEach(fn => fn()), 1000);
+    },
+    update,
+  };
 }

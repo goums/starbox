@@ -375,3 +375,58 @@ test("fuzz: random method/path/header combinations never produce anything but 20
   }
   assert.equal(calls.length, base);
 });
+
+// ---------- review findings (Kimi k3.1 pro, round 1) ----------
+test("review: a listing is bounded in calls, repeated cursors and total bytes; in-flight bytes are shared", async () => {
+  const one = { tokens, maxCalls: 3 };
+  const g = createGuardedFetch({ ...one, fetchImpl: (async () => new Response("{}")) as typeof fetch });
+  const u = (n: number) => `https://api.munito.ai/sandboxes/v1/sandboxes?after=${n}`;
+  await g(u(1), hdr(K.munito)); await g(u(2), hdr(K.munito));
+  await assert.rejects(g(u(2), hdr(K.munito)), /repeated request/);
+  await g(u(3), hdr(K.munito));
+  await assert.rejects(g(u(4), hdr(K.munito)), /too many requests/);
+  const big = createGuardedFetch({ tokens, maxBytes: 100, fetchImpl: (async () => new Response("x".repeat(60))) as typeof fetch });
+  await big(u(1), hdr(K.munito));
+  await assert.rejects(big(u(2), hdr(K.munito)), /listing too large/);
+  const concurrent = (n: number) => Array.from({ length: n }, (_, i) => createGuardedFetch({ tokens, maxInflightBytes: 100, fetchImpl: (async () => new Response(new ReadableStream({ async start(c) { for (let k = 0; k < 3; k++) { c.enqueue(new Uint8Array(30)); await new Promise((r) => setTimeout(r, 20)); } c.close(); } }))) as typeof fetch })(u(i), hdr(K.munito)));
+  const results = await Promise.allSettled(concurrent(4));
+  assert.ok(results.some((r) => r.status === "rejected" && /in flight/.test(String(r.reason))), "aggregate budget enforced");
+  const after = await createGuardedFetch({ tokens, fetchImpl: (async () => new Response("{}")) as typeof fetch })(u(9), hdr(K.munito));
+  assert.equal(after.status, 200, "in-flight counter is released");
+});
+
+test("review: pagination loops are stopped end to end and FEED_MAX_UNITS bounds what a tracker retains", async () => {
+  let n = 0;
+  const calls: Call[] = [];
+  const p = createFeedProducer({ briq: K.briq }, { salt: SALT, now: () => NOW, log: () => {}, maxUnits: 10, fetchImpl: fakeProviders(calls, (url) => { if (url.hostname !== "api.briq.cloud") return undefined; n++; return json({ briqs: Array.from({ length: 100 }, (_, i) => ({ id: `b${n}-${i}`, name: "x", state: "running" })), nextCursor: "same", next_cursor: "same", cursor: "same", next: "same", hasMore: true, has_more: true }); }) });
+  await p.pollNow();
+  assert.ok(n <= 100, `bounded calls (${n})`);
+  assert.ok(decode(p.snapshot!).units.n <= 10);
+});
+
+test("review: tracker reconciliation is linear", async () => {
+  let gen = 0;
+  const p = createFeedProducer({ briq: K.briq }, { salt: SALT, now: () => NOW, log: () => {}, maxUnits: 50_000, fetchImpl: fakeProviders([], (url) => (url.hostname === "api.briq.cloud" ? json({ briqs: Array.from({ length: 20_000 }, (_, i) => ({ id: `g${gen}-${i}`, name: "x", state: "running" })) }) : undefined)) });
+  await p.pollNow(); gen = 1;
+  const t0 = Date.now();
+  await p.pollNow();
+  assert.ok(Date.now() - t0 < 1500, `second poll took ${Date.now() - t0} ms`);
+});
+
+test("review: the same credential for two providers is refused, short keys are refused, encoded keys are caught", async () => {
+  assert.throws(() => createFeedProducer({ munito: "SHARED-SECRET-12345", boat: "SHARED-SECRET-12345" }), (e: Error) => /more than one provider/.test(e.message) && !e.message.includes("SHARED"));
+  assert.throws(() => createFeedProducer({ munito: "abc" }), (e: Error) => /short/.test(e.message) && !e.message.includes("abc"));
+  const key = "Secret-Key-98765";
+  for (const [label, form] of [["base64", Buffer.from(key).toString("base64")], ["base64url", Buffer.from(key).toString("base64url")], ["hex", Buffer.from(key).toString("hex")]] as const) {
+    if (!/^[A-Za-z0-9 ._:-]{1,32}$/.test(form)) continue;
+    const p = createFeedProducer({ munito: key }, { salt: SALT, now: () => NOW, log: () => {}, zoneMap: `*=${form}`, fetchImpl: fakeProviders([]) });
+    await p.pollNow();
+    assert.equal(p.snapshot, undefined, `${label} form of a key must not publish`);
+  }
+});
+
+test("review: the HTTP server times out idle and non-reading sockets", async () => {
+  const p = build({ munito: K.munito }, { now: Date.now });
+  const srv = await serveFeed(p, { port: 0 });
+  try { assert.equal(srv.server.timeout, 15_000); } finally { await srv.close(); }
+});

@@ -27,30 +27,32 @@ export class SetTracker {
 
   clear() { this.active.clear(); this.real.clear(); this.observed.clear(); }
 
-  async poll(now: number, opts: { recentMs: number; fullEveryMs: number; timeoutMs: number; staleMs: number; run: <T>(fn: () => Promise<T>) => Promise<T> }): Promise<{ kind?: string; httpStatus?: number }> {
+  async poll(now: number, opts: { recentMs: number; fullEveryMs: number; timeoutMs: number; staleMs: number; maxUnits: number; run: <T>(fn: () => Promise<T>) => Promise<T> }): Promise<{ kind?: string; httpStatus?: number }> {
     const adapter = ADAPTERS[this.set.provider];
     const isStopped = (u: Unit) => u.state === "stopped";
+    const cap = <T,>(l: T[]) => (l.length > opts.maxUnits ? l.slice(0, opts.maxUnits) : l);
     const signal = () => AbortSignal.timeout(opts.timeoutMs);
     try {
       if (adapter.activeFilter) {
-        const next = (await opts.run(() => adapter.list(this.set.creds, signal(), { activeOnly: true }))).filter((u) => !isStopped(u));
+        const next = (await opts.run(() => adapter.list(this.set.creds, signal(), { activeOnly: true }))).filter((u) => !isStopped(u)).slice(0, opts.maxUnits);
         const nextIds = new Set(next.map((u) => u.providerId));
         for (const [id, prev] of this.active) if (!nextIds.has(id) && !this.real.has(id)) this.observed.set(id, { ...prev, state: "stopped", stoppedAt: new Date(now).toISOString() });
         for (const id of nextIds) { this.observed.delete(id); this.real.delete(id); }
         this.active = new Map(next.map((u) => [u.providerId, u]));
         if (!this.lastFull || now - this.lastFull >= opts.fullEveryMs) {
           try {
-            const stopped = (await opts.run(() => adapter.list(this.set.creds, signal()))).filter(isStopped);
+            const stopped = cap((await opts.run(() => adapter.list(this.set.creds, signal()))).filter(isStopped));
             this.real = new Map(stopped.map((u) => [u.providerId, u]));
             for (const id of this.real.keys()) this.observed.delete(id);
             this.lastFull = now;
           } catch { /* keep the previous stopped info */ }
         }
       } else {
-        const all = await opts.run(() => adapter.list(this.set.creds, signal()));
+        const all = cap(await opts.run(() => adapter.list(this.set.creds, signal())));
         const next = all.filter((u) => !isStopped(u));
         const nextIds = new Set(next.map((u) => u.providerId));
-        for (const [id, prev] of this.active) if (!nextIds.has(id) && !all.some((u) => u.providerId === id)) this.observed.set(id, { ...prev, state: "stopped", stoppedAt: new Date(now).toISOString() });
+        const allIds = new Set(all.map((u) => u.providerId));
+        for (const [id, prev] of this.active) if (!nextIds.has(id) && !allIds.has(id)) this.observed.set(id, { ...prev, state: "stopped", stoppedAt: new Date(now).toISOString() });
         for (const id of nextIds) this.observed.delete(id);
         this.active = new Map(next.map((u) => [u.providerId, u]));
         this.real = new Map(all.filter(isStopped).map((u) => [u.providerId, u]));

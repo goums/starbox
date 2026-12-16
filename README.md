@@ -8,33 +8,36 @@ Each provider flies its own original ship, drawn to evoke the brand (palette, ma
 
 ![The 13 provider ships](docs/ships.jpg)
 
-**Hosted demo:** https://goums.github.io/starbox/ (demo data; briq and lizard also work live with a key typed into the page). For all 13 providers, run it locally.
+**Hosted:** https://goums.github.io/starbox/ (a built-in demo fleet, plus any feed you connect).
 
-## Quick start (local, 3 steps)
+## Architecture: producer and feeds
 
-1. **Create a `.env`** in any folder, with the keys of the providers you use (copy [`.env.example`](.env.example): every variable has a link to where the key is created). Leave out the providers you don't use.
+Starbox is split in two, so an API key never goes anywhere near a browser:
+
+```
+providers' list APIs -> producer (keys, in memory) -> GET /feed.json -> Starbox (any browser, GitHub Pages)
+```
+
+- The **producer** (`starbox feed`, a Node process or the Docker image in this repo) holds the provider keys, polls the providers' *list* endpoints through a hard-coded read-only allowlist and publishes ONE anonymous snapshot, `sandbox-activity-feed/v1`: opaque unit ids, state, size, zone label and rounded timestamps; no names, hosts, IPs, metadata, raw errors or account ids. Spec, security model, env contract and deployment notes: [`FEED.md`](FEED.md).
+- **Starbox** (this frontend) only reads feeds. It has no provider code and no key fields. Feeds come from a build-time seed (`VITE_STARBOX_FEEDS`), a runtime `STARBOX_CONFIG.feeds` list, `?feed=<url>` (asks for confirmation) and the Feeds dialog (stored in `localStorage`); several feeds merge into one sector. The built-in **Demo** feed needs nothing.
+
+## Quick start (local, 2 steps)
+
+1. **Run a producer** with the keys of the providers you use (needs Node 20+; every variable is listed in [`.env.example`](.env.example)):
 
    ```
-   BOAT_API_KEY=...
-   BRIQ_API_KEY=...
+   BRIQ_API_KEY=... MUNITO_API_KEY=... npx github:goums/starbox feed
    ```
-2. **Run it** from that folder (needs Node 20+):
+   It serves `http://127.0.0.1:8787/feed.json` (and `/healthz`, nothing else), reading keys from the environment or `--env FILE`. A second key set for the same provider (say a staging account): `MUNITO_API_KEY__PROD=...`. Group labels are published only through `FEED_ZONE_MAP` (see FEED.md).
+2. **Open Starbox** (the hosted page, `npm run dev`, or the built `dist/`), press the feeds button (or K), and click **Connect http://127.0.0.1:8787/feed.json**. Browsers allow a hosted https page to read a loopback feed (Safari may not; use `npm run dev` there).
 
-   ```
-   npx github:goums/starbox
-   ```
-   or, from a clone: `git clone https://github.com/goums/starbox && cd starbox && pnpm i && pnpm start` (put `.env` in the repo folder, or use `--env path/to/.env`).
-3. **Done.** Your browser opens http://127.0.0.1:1420. Providers without a key show as *not configured*; a wrong key shows *bad key* without breaking the others.
+Docker: `docker build -t starbox-feed . && docker run -p 8787:8787 -e MUNITO_API_KEY starbox-feed` (distroless, non-root, read-only filesystem friendly).
 
-Starbox shows **currently existing** sandboxes: stopped/terminated ones are hidden and counted in a **"+N stopped"** button in the top bar (click to reveal up to 150 of the newest per provider; the rest are counted but not drawn, so a 3,000-sandbox account stays smooth). Where a provider API can filter by state (munito, run.cloud) only live sandboxes are fetched every poll; the full list is refreshed every 5 minutes for the counter.
+Starbox shows currently existing sandboxes plus the ones that stopped in the last `FEED_RECENT_MINUTES` (default 30), counted in a **"+N stopped"** button (up to 150 per provider are drawn).
 
 ![Stopped sandboxes revealed (capped)](docs/stopped-revealed.jpg)
 
-Options: `--port N` (or `STARBOX_PORT`, default 1420, falls back to the next free port), `--env FILE`, `--no-open` (or `STARBOX_OPEN=0`), `STARBOX_POLL_SECONDS` (default 15), `STARBOX_FULL_POLL_SECONDS` (default 300).
-
-**Debugging a provider:** `npx github:goums/starbox --inspect` calls each configured provider once and prints the redacted shape of its first raw list item (field names and value types only, no values) plus how well the fields mapped, then exits. Paste that output into an issue when a provider shows the wrong sizes or no project grouping.
-
-![Local mode with dummy keys](docs/local-dummy-keys.jpg)
+**Debugging a provider:** the older `npx github:goums/starbox --inspect` / `--inspect-zones` still call each configured provider once from your machine and print the redacted shape of its first raw list item (field names and value types only), then exit.
 
 ## Renamed from Simbox
 
@@ -64,10 +67,10 @@ Sandboxes with none of these but a shared name prefix (two or more units, e.g. `
 
 ## Security
 
-- The local server binds **127.0.0.1 only**, rejects requests whose `Host`/`Origin` isn't itself (DNS-rebinding and cross-site protection) and sends **no CORS headers**, so other websites can't read it.
-- Your keys are read from `.env` / the environment by the Node process, used only to call each provider's own API, and **never sent to the browser**: `/api/fleet` returns normalised units and per-provider status only. Provider error messages are scrubbed of key values before they reach the UI.
-- No telemetry, no third-party proxy. Use least-privilege/read-only keys where the provider offers them (Starbox only lists sandboxes). Keep `.env` out of git (it is in `.gitignore`).
-- The hosted GitHub Pages build is frontend-only: keys typed there live in your browser's `localStorage` and go only to the provider. Most provider APIs send no CORS headers, so only briq and lizard work from Pages; see [`PROVIDERS.md`](PROVIDERS.md).
+- Keys live only in the producer's environment. The producer can only make allowlisted `GET`/list calls (two Connect-RPC providers use a `POST` list call), never follows redirects, caps response sizes and refuses to publish a document that contains a configured key (raw or encoded). Its HTTP surface is `GET /feed.json` and `GET /healthz`; nothing a client sends reaches a provider. Full model, tests and the adversarial review findings: [`FEED.md`](FEED.md).
+- The feed is public by design and contains no identifying data. Zone labels are exposed only through an explicit `FEED_ZONE_MAP`; everything else becomes `zone-<hash>`.
+- The frontend ships no provider clients or key fields (a test enforces it) and purges credentials older versions stored in `localStorage`. No telemetry, no third-party proxy.
+- Use least-privilege/read-only provider keys where available (the producer only lists sandboxes).
 
 ## Running behind a proxy
 
@@ -156,18 +159,15 @@ To build your own copy of the frontend: `STARBOX_BASE=/admin/starbox/ VITE_STARB
 
 boat, munito, briq, instabox, luxor, agents37, run.cloud, lizard, celesto, superserve, orble, depot, styne. [`PROVIDERS.md`](PROVIDERS.md) has the API docs, auth, list endpoint, field mapping and CORS probe results for each. The adapters were written from docs and SDKs and are unit-tested against documented response shapes; they have not yet been validated against real accounts, so please report mismatches. Optional per-provider scoping variables (`LUXOR_WORKSPACE_ID`, `LIZARD_PROJECT_ID`, `ORBLE_PROJECT`, `DEPOT_ORG_ID`) are in `.env.example`.
 
-Boat: `BOAT_API_KEY` is the supported path. "Sign in with Boat" (OAuth2 + PKCE) exists only in the hosted build and needs a client_id registered with Boat; serving on port 1420 (the default) matches the only origin Boat's API currently allows, but OAuth was not validated.
-
 ## Develop
 
 ```
 npm install        # also builds (prepare)
-npm run dev        # frontend only, http://localhost:5173 (demo mode / browser keys)
+npm run dev        # frontend only, http://localhost:5173 (demo + feeds)
 npm test           # adapter + server tests
 npm run build      # typecheck + frontend (dist/) + server bundle (dist-server/)
-npm start          # local server on 127.0.0.1:1420
+npm run start -- feed   # run a producer (keys from the environment)
 ```
 
-Stack: Vite, TypeScript, three.js, a dependency-free Node HTTP server. Adapters live in `src/adapters/` and are shared by the browser build and the server.
+Stack: Vite, TypeScript, three.js, a dependency-free Node HTTP server. Adapters live in `src/adapters/` and are used by the server side only (producer and the legacy local server).
 
-![Hosted onboarding](docs/hosted-onboarding.jpg)

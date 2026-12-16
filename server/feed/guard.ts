@@ -23,7 +23,11 @@ export const ALLOWED_HOSTS: readonly string[] = [...new Set(Object.values(ALLOWL
 
 const HEADERS = new Set(["authorization", "x-api-key", "content-type", "accept", "x-project-id", "x-depot-org", "orble-project"]);
 const QUERY = /^[A-Za-z0-9_=&.%:+,-]*$/;
-export const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+export const MAX_INFLIGHT_BYTES = 96 * 1024 * 1024;
+export const MAX_CALLS_PER_LIST = 100;
+export const MAX_BYTES_PER_LIST = 48 * 1024 * 1024;
+let inflight = 0;
 const MAX_BODY_BYTES = 2048;
 
 export class GuardViolation extends Error {
@@ -35,6 +39,8 @@ export interface GuardOptions {
   tokens: ReadonlyMap<string, readonly ProviderId[]>;
   fetchImpl?: typeof fetch;
   maxResponseBytes?: number;
+  /** Per-list-operation budget: at most `calls` requests and `bytes` of response, no request repeated (a repeated cursor). Defaults apply when omitted. */
+  maxCalls?: number; maxBytes?: number; maxInflightBytes?: number;
 }
 
 function headerList(h: unknown): Array<[string, string]> {
@@ -101,21 +107,32 @@ export function checkRequest(input: unknown, init: unknown, tokens: ReadonlyMap<
 export function createGuardedFetch(options: GuardOptions): typeof fetch {
   const real = options.fetchImpl ?? globalThis.fetch;
   const cap = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
+  const maxCalls = options.maxCalls ?? MAX_CALLS_PER_LIST, maxBytes = options.maxBytes ?? MAX_BYTES_PER_LIST, maxInflight = options.maxInflightBytes ?? MAX_INFLIGHT_BYTES;
+  const seen = new Set<string>();
+  let used = 0;
   return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const ok = checkRequest(input, init, options.tokens);
+    const signature = `${ok.method} ${ok.url.href} ${ok.body ?? ""}`;
+    if (seen.has(signature)) throw new GuardViolation("repeated request (pagination loop)");
+    if (seen.size >= maxCalls) throw new GuardViolation("too many requests for one listing");
+    seen.add(signature);
     const res = await real(ok.url.toString(), { method: ok.method, headers: Object.fromEntries(ok.headers), body: ok.body, signal: (init as RequestInit | undefined)?.signal, redirect: "error", credentials: "omit", cache: "no-store" });
     const declared = Number(res.headers.get("content-length"));
     if (Number.isFinite(declared) && declared > cap) { void res.body?.cancel(); throw new GuardViolation("response too large"); }
     const reader = res.body?.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
-    if (reader) for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > cap) { void reader.cancel(); throw new GuardViolation("response too large"); }
-      chunks.push(value);
-    }
+    try {
+      if (reader) for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength; inflight += value.byteLength; used += value.byteLength;
+        if (size > cap) { void reader.cancel(); throw new GuardViolation("response too large"); }
+        if (used > maxBytes) { void reader.cancel(); throw new GuardViolation("listing too large"); }
+        if (inflight > maxInflight) { void reader.cancel(); throw new GuardViolation("too many bytes in flight"); }
+        chunks.push(value);
+      }
+    } finally { inflight -= size; }
     return new Response(chunks.length ? Buffer.concat(chunks) : null, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json" } });
   }) as typeof fetch;
 }

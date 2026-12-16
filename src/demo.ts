@@ -4,8 +4,8 @@ const PROVIDERS: ProviderId[] = ["boat","munito","briq","instabox","luxor","agen
 const PROJECTS = ["api-gateway","web-frontend","ml-training","data-pipeline","mobile-app","docs-site","nightly-ci","billing-core"];
 /** The provider field each adapter derives the zone from (demo mirrors the real adapters). */
 const SOURCES: Partial<Record<ProviderId, string>> = {
-  boat: "label:project", munito: "metadata.ci_router_env", briq: "stack", instabox: "metadata.repo", luxor: "workspace", agents37: "template",
-  runcloud: "fleet_group", lizard: "template", superserve: "metadata.project", orble: "project", depot: "organization", styne: "metadata:project",
+  boat: "project", munito: "env", briq: "stack", instabox: "repo", luxor: "workspace", agents37: "template",
+  runcloud: "fleet", lizard: "template", superserve: "project", orble: "project", depot: "org", styne: "project",
 };
 const CI_ZONES = ["production", "staging", "scratch", "default", "ci-router-stg-7f3a9c21d84e", "run_01JHXQ8ZK4M2W9T6B3N5", "snap-0a1b2c3d4e5f6a7b"];
 const CI_PROVIDERS = new Set<ProviderId>(["munito", "orble", "lizard", "runcloud"]);
@@ -42,7 +42,7 @@ export class DemoFleet {
       region: this.pick(REGIONS),
       createdAt: new Date(Date.now() - Math.floor(r() * 36 * 3600e3)).toISOString(),
       command: state === "running" && r() < 0.7 ? this.pick(COMMANDS) : undefined,
-      project, projectSource: project ? SOURCES[provider] ?? "label:project" : undefined,
+      project, projectSource: project ? SOURCES[provider] ?? "project" : "none",
       metadata: project ? { project, owner: this.pick(["ana","kofi","li","sam","noor"]), ref: this.pick(["main","feat/rts","fix/leak","release"]) } : { note: "no labels" },
     };
     this.units.set(u.id, u);

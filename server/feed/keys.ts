@@ -83,6 +83,11 @@ function dedupe(sets: KeySet[]): KeySet[] {
 /** token -> owning providers, for the request guard. */
 export function tokenOwners(sets: KeySet[]): Map<string, ProviderId[]> {
   const m = new Map<string, ProviderId[]>();
-  for (const s of sets) { const l = m.get(s.creds.token) ?? []; if (!l.includes(s.provider)) l.push(s.provider); m.set(s.creds.token, l); }
+  for (const s of sets) {
+    const l = m.get(s.creds.token) ?? [];
+    if (l.length && !l.includes(s.provider)) throw new Error("the same credential is configured for more than one provider");
+    if (!l.includes(s.provider)) l.push(s.provider);
+    m.set(s.creds.token, l);
+  }
   return m;
 }

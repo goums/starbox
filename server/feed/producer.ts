@@ -30,7 +30,7 @@ export interface Snapshot { json: Buffer; gzip: Buffer; br: Buffer; tag: string;
 
 /** Safe log line: only fixed words and numbers, scrubbed of every configured token. */
 function scrubber(tokens: string[]) {
-  const list = [...new Set(tokens)].filter((t) => t.length >= 4).sort((a, b) => b.length - a.length);
+  const list = [...new Set(tokens)].filter(Boolean).sort((a, b) => b.length - a.length);
   return (s: string) => list.reduce((acc, t) => acc.split(t).join("***"), s);
 }
 
@@ -40,8 +40,9 @@ export class FeedProducer {
   private readonly trackers: SetTracker[];
   private readonly salt: Buffer;
   private readonly rules;
-  private readonly guarded: typeof fetch;
+  private readonly makeGuarded: () => typeof fetch;
   private readonly tokens: string[];
+  private readonly forms: string[];
   private readonly now: () => number;
   private readonly log: (line: string) => void;
   private readonly opts: Required<Pick<FeedOptions, "fullPollSeconds" | "staleMinutes" | "maxUnits">>;
@@ -64,7 +65,10 @@ export class FeedProducer {
     this.tokens = sets.map((s) => s.creds.token);
     const scrub = scrubber(this.tokens);
     this.log = (line) => (options.log ?? ((l) => console.log(l)))(scrub(line));
-    this.guarded = createGuardedFetch({ tokens: tokenOwners(sets), fetchImpl: options.fetchImpl });
+    if (this.tokens.some((t) => t.length < 8)) throw new Error("a configured API key is implausibly short (under 8 characters)");
+    const owners = tokenOwners(sets);
+    this.makeGuarded = () => createGuardedFetch({ tokens: owners, fetchImpl: options.fetchImpl });
+    this.forms = this.tokens.flatMap((t) => [t, Buffer.from(t).toString("base64"), Buffer.from(t).toString("base64url"), encodeURIComponent(t), Buffer.from(t).toString("hex")]);
   }
 
   providersWithKeys(): Record<string, number> {
@@ -100,7 +104,7 @@ export class FeedProducer {
     await Promise.all(this.trackers.map(async (tr) => {
       const r = await tr.poll(this.now(), {
         recentMs: this.recentMinutes * 60_000, fullEveryMs: this.opts.fullPollSeconds * 1000, timeoutMs: 40_000, staleMs: this.opts.staleMinutes * 60_000,
-        run: (fn) => als.run(this.guarded, fn),
+        maxUnits: this.opts.maxUnits, run: (fn) => als.run(this.makeGuarded(), fn),
       });
       if (r.kind) failures.push(`${tr.set.provider}#${tr.set.index}:${r.kind}${r.httpStatus ? `:${r.httpStatus}` : ""}`);
     }));
@@ -174,7 +178,7 @@ export class FeedProducer {
     const doc = this.build();
     validateDocument(doc);
     const text = JSON.stringify(doc);
-    for (const t of this.tokens) if (t.length >= 4 && text.includes(t)) throw new Error("KeyLeakRefused");
+    for (const f of this.forms) if (text.includes(f)) throw new Error("KeyLeakRefused");
     const json = Buffer.from(text);
     const [br, gzipped] = await Promise.all([
       brotli(json, { params: { [zc.BROTLI_PARAM_QUALITY]: 6, [zc.BROTLI_PARAM_SIZE_HINT]: json.length } }),

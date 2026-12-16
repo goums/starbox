@@ -5,7 +5,7 @@ const commands = [
   ["home", "H", "Reset camera", "M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 8l-5-5m13 5 5-5M8 16l-5 5m13-5 5 5"],
   ["refresh", "R", "Refresh fleet", "M20 10a8.1 8.1 0 0 0-14-3L3 10m0-6v6h6m-5 4a8.1 8.1 0 0 0 14 3l3-3m0 6v-6h-6"],
   ["stopped", "T", "Show stopped sandboxes", "M5 3h14l2 2v14l-2 2H5l-2-2V5zM9 9h6v6H9z"],
-  ["keys", "K", "Providers & keys", "M15 14a6 6 0 1 0-5-5L3 16v5h5v-3h3v-2l2-2zM16 7h1v1h-1z"],
+  ["feeds", "K", "Feeds", "M4 5a15 15 0 0 1 15 15M4 11a9 9 0 0 1 9 9M7 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0"],
   ["mute", "M", "Mute voices", "M3 9h4l5-5v16l-5-5H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"],
   ["help", "?", "Help & shortcuts", "M12 2a10 10 0 1 0 .01 0M8.8 9a3.2 3.2 0 1 1 5.4 2.3c-1.1 1-2.2 1.3-2.2 3M12 17.5v.2"],
 ] as const;

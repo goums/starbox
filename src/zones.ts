@@ -3,7 +3,7 @@ import type { ProviderId, Unit } from "./types";
 
 /** Short field name shown next to a zone: "metadata.ci_router_env" -> "env", "label:project" -> "project", "name-prefix" -> "name prefix". */
 export function sourceLabel(source?: string): string {
-  if (!source) return "";
+  if (!source || source === "none") return "";
   let s = source.replace(/^(metadata|label|labels|tags|meta)[.:]/, "");
   if (source === "name-prefix") return "name prefix";
   s = s.replace(/^ci_router_/, "");
@@ -32,7 +32,7 @@ export function zoneSources(members: Unit[]): ZoneSource[] {
 
 /** "Munito · env", or the main source plus a count when several providers feed the zone ("Boat · project +4"); Unassigned explains itself. */
 export function zoneSubtitle(key: string, members: Unit[]): string {
-  if (!key) return "no project field";
+  if (!key || members.every(u => !sourceLabel(u.projectSource))) return "no project field";
   const parts = zoneSources(members).map((s) => `${BY_ID[s.provider].name} · ${s.label || "?"}`);
   const uniq = [...new Set(parts)];
   return uniq.length === 1 ? uniq[0] : `${uniq[0]} +${uniq.length - 1}`;

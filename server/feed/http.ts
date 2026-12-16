@@ -71,6 +71,8 @@ export function serveFeed(producer: FeedProducer, options: ServeOptions = {}): P
     if (Number(req.headers["content-length"] ?? 0) > 0 || req.headers["transfer-encoding"]) { res.writeHead(413, { connection: "close", ...BASE }); res.end(); req.destroy(); return; }
     handle(req, res);
   });
+  server.timeout = 15_000;
+  server.on("connection", (socket) => socket.setTimeout(15_000));
   server.maxConnections = options.maxConnections ?? 256;
   server.maxRequestsPerSocket = 1000;
   server.on("clientError", (_e, socket) => { socket.destroy(); });
