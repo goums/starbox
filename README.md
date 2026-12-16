@@ -40,6 +40,28 @@ Options: `--port N` (or `STARBOX_PORT`, default 1420, falls back to the next fre
 
 Starbox was called Simbox. Everything old keeps working: the `simbox` bin is an alias of `starbox`; every `STARBOX_*` variable also reads its legacy `SIMBOX_*` name (`STARBOX_PORT`, `STARBOX_HOST`, `STARBOX_ALLOWED_HOSTS`, `STARBOX_POLL_SECONDS`, `STARBOX_FULL_POLL_SECONDS`, `STARBOX_OPEN`, and the build-time `STARBOX_BASE` / `VITE_STARBOX_*`); `window.SIMBOX_CONFIG` is still read and `indexHtml()` sets both; the fleet JSON keeps `"simbox": 1` next to `"starbox": 1`. When installing from git, the dependency *key* names the folder in `node_modules`, so `"simbox": "github:goums/starbox#<sha>"` keeps `import … from "simbox/server"` working, while `"starbox": "github:goums/starbox#<sha>"` gives `starbox/server`. Old `github:goums/simbox#<sha>` URLs keep resolving through GitHub's rename redirect.
 
+## Zones: what the labels mean
+
+Each platform is a **zone**: the project key Starbox derives for every sandbox. Providers have no common "project" concept, so each adapter picks the best field it has, and the zone label shows where it came from, e.g. `Munito · env`, `Orble · project`, `Lizard · template` (a zone fed by several providers shows the main source plus `+N`). Click a zone label for the full name and every provider field behind it; long ids are shortened to a prefix plus the last 6 characters, and the full value is in the tooltip.
+
+| Provider | Zone comes from (first match wins) |
+|---|---|
+| Boat | label `project` |
+| Munito | metadata `project`, then `repo`, then `ci_router_env`, then `ci_router_run` |
+| briq | `stack`, then `project`, then `repo` |
+| InstaBox | metadata `project`, then `repo` |
+| Superserve | metadata `project`, then `repo`, then `project` |
+| Luxor | workspace id |
+| Agent37 | `template` (when present) |
+| Celesto | `project`, then `template_id` |
+| run.cloud | tag `project`, then tag `repo`, then `fleet_group` |
+| Lizard | `projectId`, then metadata `project`, then `template` |
+| Orble | `project` |
+| Depot | organization |
+| Styne | metadata `project`, then `repo` |
+
+Sandboxes with none of these but a shared name prefix (two or more units, e.g. `api-…`) are grouped as `name prefix`; the rest go to the Unassigned salvage platform. `npx github:goums/starbox --inspect-zones` prints, per provider, the zone names found (id-like segments masked, e.g. `ci-router-stg-<id>`) with the field that produced each.
+
 ## Security
 
 - The local server binds **127.0.0.1 only**, rejects requests whose `Host`/`Origin` isn't itself (DNS-rebinding and cross-site protection) and sends **no CORS headers**, so other websites can't read it.

@@ -1,3 +1,4 @@
+import { shortZone, zoneSubtitle, zoneTitle, ZONE_EVENT } from "../zones";
 import { type PerspectiveCamera, Vector3 } from "three";
 import type { Unit, UnitState } from "../types";
 import { type Base, type Layout, type Point, clamp, colors, corner, outline, tau } from "./layout";
@@ -20,6 +21,10 @@ const css = `
 .rts-bubble:after { content:""; position:absolute; bottom:-6px; left:calc(50% - 5px);
   width:10px; height:6px; clip-path:polygon(0 0,100% 0,50% 100%); background:#83dfffad; }
 .rts-base b { color:var(--flag); font:600 12px/17px ui-monospace,monospace; border-left:1px solid #70cdf04f; padding-left:8px; }
+.rts-base { pointer-events:auto; cursor:pointer; }
+.rts-base .zn { display:flex; flex-direction:column; gap:3px; max-width:184px; }
+.rts-base .zn em { font-style:normal; overflow:hidden; text-overflow:ellipsis; }
+.rts-base .zn small { font:500 9.5px/1 ui-monospace,monospace; letter-spacing:.05em; text-transform:uppercase; color:#8fb4c8; overflow:hidden; text-overflow:ellipsis; }
 .rts-base span { max-width:184px; overflow:hidden; text-overflow:ellipsis; }
 .rts-bubble { gap:5px; padding:4px 9px 4px 5px; background:#071528e8; border:1px solid #77d7ff80; border-radius:5px;
   box-shadow:0 2px 7px #0511279a; font:500 12px/1.2 ui-monospace,monospace; }
@@ -44,7 +49,7 @@ const css = `
 @media(max-width:600px) {
   .rts-hud .rts-minimap { width:145px; height:87px; bottom:13px; left:13px }
   .rts-base { gap:5px; padding:4px 6px; font-size:14px; }
-  .rts-base span { max-width:74px; }
+  .rts-base span, .rts-base .zn { max-width:74px; }
   .rts-base b { padding-left:4px; }
 }
 `;
@@ -206,7 +211,12 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         const el = item("base");
         el.style.setProperty("--flag", b.color);
         const name = document.createElement("span"), badge = document.createElement("b");
-        name.textContent = b.key || "Unassigned"; badge.textContent = String(count);
+        name.className = "zn";
+        const title = document.createElement("em"), sub = document.createElement("small");
+        title.textContent = b.key ? shortZone(b.key) : "Unassigned"; sub.textContent = zoneSubtitle(b.key, b.members);
+        name.append(title, sub); badge.textContent = String(count);
+        el.title = zoneTitle(b.key, b.members) + "\nClick for details";
+        el.addEventListener("click", () => window.dispatchEvent(new CustomEvent(ZONE_EVENT, { detail: { key: b.key } })));
         el.append(name, badge); labels.set(b.key, el);
       }
       for (const [id, el] of bubbles) if (!alive.has(id)) { el.remove(); bubbles.delete(id); }

@@ -79,13 +79,13 @@ export async function main(argv = process.argv.slice(2)) {
   const flag = (n: string) => argv.includes(n);
   const val = (n: string) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
   if (flag("--help") || flag("-h")) {
-    console.log("starbox: your running sandboxes as a 3D RTS fleet in space (local-first)\n\nUsage: starbox [--port N] [--env FILE] [--no-open] [--inspect] [--allow-host HOST]... [--host ADDR]\n\n  --allow-host HOST  also accept this Host/Origin (repeatable; or STARBOX_ALLOWED_HOSTS=a,b) so Simbox can sit behind a reverse proxy\n  --host ADDR        bind address (default 127.0.0.1); a non-loopback address needs --allow-host\n  --inspect   call each configured provider once and print the redacted shape (keys and types, no values) of its first raw list item, then exit\n\nReads API keys from ./.env (see .env.example). Binds 127.0.0.1 unless --host and --allow-host are both given; keys never reach the browser.");
+    console.log("starbox: your running sandboxes as a 3D RTS fleet in space (local-first)\n\nUsage: starbox [--port N] [--env FILE] [--no-open] [--inspect] [--allow-host HOST]... [--host ADDR]\n\n  --allow-host HOST  also accept this Host/Origin (repeatable; or STARBOX_ALLOWED_HOSTS=a,b) so Simbox can sit behind a reverse proxy\n  --host ADDR        bind address (default 127.0.0.1); a non-loopback address needs --allow-host\n  --inspect-zones  like --inspect, plus each provider's zone names (id-like segments masked) with the field that produced them\n  --inspect   call each configured provider once and print the redacted shape (keys and types, no values) of its first raw list item, then exit\n\nReads API keys from ./.env (see .env.example). Binds 127.0.0.1 unless --host and --allow-host are both given; keys never reach the browser.");
     return;
   }
   const envPath = resolve(val("--env") ?? ".env");
   const fileEnv = loadEnvFile(envPath);
   const env = { ...fileEnv, ...process.env };
-  if (flag("--inspect")) { await inspectAll(env); return; }
+  if (flag("--inspect") || flag("--inspect-zones")) { await inspectAll(env, console.log, { zones: flag("--inspect-zones") }); return; }
   const pkg = JSON.parse(await readFile(join(here, "..", "package.json"), "utf8").catch(() => "{}")) as { version?: string };
   const pollSeconds = Math.max(5, Number(pick(env, "POLL_SECONDS")) || 15);
   const fullPollSeconds = Math.max(30, Number(pick(env, "FULL_POLL_SECONDS")) || 300);

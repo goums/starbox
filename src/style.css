@@ -285,3 +285,12 @@ dialog #hotkeys dd { color:var(--cyan); }
 }
 
 .embedded #btn-keys, .embedded #e-keys, .embedded #e-demo { display:none; }
+
+#panel.zone .zone-name { font:650 19px/1.35 var(--mono); color:#f2f8ff; margin:8px 0 2px; overflow-wrap:anywhere; max-height:3.9em; overflow:hidden; }
+#panel.zone .zone-note { margin:0 0 8px; color:#93acc1; font-size:12px; line-height:1.4; }
+#panel.zone .unit-actions { margin-top:auto; }
+#panel.zone .manifest > .zone-src { display:flex; flex-direction:column; justify-content:flex-start; gap:9px; margin-top:8px; overflow:auto; min-height:0; }
+#panel.zone .zone-src > div { display:flex; align-items:center; gap:9px; color:#b5c8db; font-size:12px; min-width:0; }
+#panel.zone .zone-src span { display:flex; flex-direction:column; min-width:0; flex:1; overflow:visible; white-space:normal; overflow-wrap:anywhere; }
+.zone-src small { color:#7fa0b6; font:10.5px var(--mono); letter-spacing:.04em; }
+.zone-src b { margin-left:auto; font-size:15px; color:#ebf8ff; }

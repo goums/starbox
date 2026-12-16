@@ -31,12 +31,27 @@ function coverage(units: Unit[]) {
   return out;
 }
 
+/** Zone value with id-like segments masked, so the naming convention is visible without leaking ids ("ci-router-stg-7f3a9c21" -> "ci-router-stg-<id>"). */
+export function zonePattern(v: string): string {
+  return v.replace(/[A-Za-z0-9]{6,}/g, (t) => (/\d/.test(t) && /[A-Za-z]/.test(t) || /^\d{6,}$/.test(t) || /^[0-9a-f]{8,}$/i.test(t) ? "<id>" : t));
+}
+
+export function zoneBreakdown(units: Unit[]) {
+  const m = new Map<string, { zone: string; source: string; units: number; example?: string }>();
+  for (const u of units) {
+    const zone = u.project ? zonePattern(u.project) : "(none)", source = u.projectSource ?? "(none)";
+    const k = `${source}|${zone}`;
+    const e = m.get(k) ?? { zone, source, units: 0 }; e.units++; m.set(k, e);
+  }
+  return [...m.values()].sort((a, b) => b.units - a.units).slice(0, 40);
+}
+
 const count = (xs: string[]) => xs.reduce<Record<string, number>>((m, x) => ((m[x] = (m[x] ?? 0) + 1), m), {});
 
-export async function inspectAll(env: Record<string, string | undefined>, log: (s: string) => void = console.log) {
+export async function inspectAll(env: Record<string, string | undefined>, log: (s: string) => void = console.log, opts: { zones?: boolean } = {}) {
   const configured = PROVIDER_ORDER.filter((id) => credsFromEnv(id, env));
   if (!configured.length) { log("No provider keys found (.env). Nothing to inspect."); return; }
-  log("Starbox --inspect: redacted shapes only (key names and value types, no values; rawStates is the provider's state vocabulary).\n");
+  log("Starbox --inspect: redacted shapes only (key names and value types, no values; with --inspect-zones also the zone names with id-like segments masked; rawStates is the provider's state vocabulary).\n");
   for (const id of configured) {
     let first: ReturnType<typeof firstItem>;
     setTap((_url, body) => { first ??= firstItem(body); });
@@ -49,6 +64,7 @@ export async function inspectAll(env: Record<string, string | undefined>, log: (
         rawStates: count(units.map((u) => u.rawState ?? "?")), normalizedStates: count(units.map((u) => u.state)),
         normalizedCoverage: units.length ? coverage(units) : undefined,
         projectSources: count(units.map((u) => u.projectSource ?? "(none)")),
+        ...(opts.zones ? { zones: zoneBreakdown(units) } : {}),
       }, null, 2));
     } catch (e) {
       const pe = e as ProviderError;

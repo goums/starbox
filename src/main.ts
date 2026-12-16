@@ -5,7 +5,8 @@ import { finishOAuth } from "./oauth";
 import { PROVIDERS, BY_ID } from "./providers";
 import { DemoFleet } from "./demo";
 import { LiveFleet } from "./fleet";
-import { renderPanel, renderSummary } from "./panel";
+import { renderPanel, renderSummary, renderZone } from "./panel";
+import { ZONE_EVENT } from "./zones";
 import { commandCard } from "./ui/commands";
 import { showOnboarding, showLocalProviders } from "./onboarding";
 import { embedded } from "./config";
@@ -54,11 +55,15 @@ function showSubtitle(who: string, text: string, color: string) {
   clearTimeout(subTimer); subTimer = window.setTimeout(() => (el.hidden = true), 2600);
 }
 
+let selectedZone: string | null = null;
 function select(id: string | null) {
   selectedId = id;
+  if (id) selectedZone = null;
   bf.select(id);
   renderSelection();
 }
+
+window.addEventListener(ZONE_EVENT, (e) => { selectedZone = (e as CustomEvent<{ key: string }>).detail.key; select(null); });
 
 const visibleUnits = () => units.filter(u => !hidden.has(u.provider));
 const idle = (u: Unit) => u.state === "sleeping" || (u.state === "running" && !u.command);
@@ -72,7 +77,10 @@ function renderSelection() {
   $<HTMLButtonElement>("btn-base").disabled = !visible.length;
   $<HTMLButtonElement>("btn-idle").disabled = !visible.some(idle);
   if (unit) renderPanel($("panel"), unit, () => select(null), bf.focus);
-  else renderSummary($("panel"), visible);
+  else if (selectedZone !== null) {
+    const key = selectedZone;
+    renderZone($("panel"), key, units.filter((u) => (u.project?.trim() || "") === key), () => select(null), (k) => bf.focus(k || "Unassigned"));
+  } else renderSummary($("panel"), visible);
 }
 
 let live: LiveFleet | undefined;
