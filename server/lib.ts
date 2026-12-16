@@ -134,3 +134,9 @@ export function createNodeHandler(keys: FleetKeys, options: FleetOptions = {}): 
   fn.service = service; fn.close = () => service.close();
   return fn;
 }
+
+export { createFeedProducer, createFeedProducerFromEnv, FeedProducer, type FeedOptions } from "./feed/producer";
+export { serveFeed } from "./feed/http";
+export { ALLOWED_HOSTS, ALLOWLIST } from "./feed/guard";
+export { validateDocument, FORMAT as FEED_FORMAT, type FeedDocument } from "./feed/spec";
+export type { FeedKeys } from "./feed/keys";

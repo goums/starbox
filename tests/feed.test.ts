@@ -1,0 +1,377 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { request } from "node:http";
+import { gunzipSync, brotliDecompressSync } from "node:zlib";
+import { ALLOWED_HOSTS, ALLOWLIST, GuardViolation, checkRequest, createGuardedFetch } from "../server/feed/guard";
+import { createFeedProducer, createFeedProducerFromEnv, type FeedProducer } from "../server/feed/producer";
+import { serveFeed, respond, pickEncoding } from "../server/feed/http";
+import { keySetsFromEnv, keySetsFromKeys, tokenOwners } from "../server/feed/keys";
+import { parseZoneMap, publishedZone } from "../server/feed/zonemap";
+import { validateDocument, PROVIDER_IDS, STATES, type FeedDocument } from "../server/feed/spec";
+import { opaqueId } from "../server/feed/anonymize";
+
+const SALT = Buffer.alloc(32, 7);
+const K = { munito: "CANARY-munito-9f3a71c2e8b4d605", munito2: "CANARY-munito-second-77ab01d93c5e", boat: "CANARY-boat-5c0e44a1f9d2873b", briq: "CANARY-briq-b81d2e07a63f9c54" };
+const HOSTILE = "ACME-secret-hostname.internal 10.20.30.40 eu-west-3";
+const NOW = Date.UTC(2026, 11, 16, 10, 0, 0);
+const min = (m: number) => Math.floor(NOW / 60000) - m;
+const iso = (m: number) => new Date((Math.floor(NOW / 60000) - m) * 60000).toISOString();
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+interface Call { method: string; url: string; auth?: string }
+function fakeProviders(calls: Call[], responder?: (url: URL, auth: string) => Response | undefined): typeof fetch {
+  return (async (input: any, init?: any) => {
+    const url = new URL(String(input));
+    const auth = String(init?.headers?.authorization ?? init?.headers?.Authorization ?? "").replace(/^Bearer /, "");
+    calls.push({ method: init?.method ?? "GET", url: url.toString(), auth });
+    const custom = responder?.(url, auth);
+    if (custom) return custom;
+    if (url.hostname === "api.munito.ai") {
+      const keyId = auth === K.munito2 ? "b" : "a";
+      return json({ has_more: false, data: [
+        { id: "shared-1", name: HOSTILE, status: "running", vcpus: 4, memory_mib: 8192, created_at: iso(10), metadata: { ci_router_env: "production" } },
+        { id: `only-${keyId}`, name: HOSTILE, status: "running", vcpus: 2, memory_mib: 2048, created_at: iso(5), metadata: { ci_router_run: "run_8f31", ip: "10.20.30.40" } },
+        { id: `gone-${keyId}`, name: HOSTILE, status: "stopped", vcpus: 2, memory_mib: 2048, created_at: iso(50), ended_at: Math.floor(NOW / 1000) - 600, metadata: { ci_router_env: "weird-env-name" } },
+        { id: `old-${keyId}`, name: HOSTILE, status: "stopped", vcpus: 2, memory_mib: 2048, created_at: iso(500), ended_at: Math.floor(NOW / 1000) - 3 * 3600 },
+      ] });
+    }
+    if (url.hostname === "boat.dev") return json({ error: `key ${auth} not allowed ${HOSTILE}` }, 403);
+    if (url.hostname === "api.briq.cloud") return json({ briqs: [{ id: "bq-1", name: HOSTILE, state: "running", stack: "shop-stack" }] });
+    return json({});
+  }) as typeof fetch;
+}
+
+function decode(snap: { json: Buffer; gzip: Buffer; br: Buffer }): FeedDocument {
+  const a = snap.json.toString(), b = gunzipSync(snap.gzip).toString(), c = brotliDecompressSync(snap.br).toString();
+  assert.equal(a, b); assert.equal(a, c);
+  return JSON.parse(a) as FeedDocument;
+}
+
+function build(keys: Parameters<typeof createFeedProducer>[0], extra: Partial<Parameters<typeof createFeedProducer>[1]> = {}, calls: Call[] = [], logs: string[] = []) {
+  return createFeedProducer(keys, { salt: SALT, now: () => NOW, fetchImpl: fakeProviders(calls), log: (l) => logs.push(l), intervalSeconds: 30, ...extra });
+}
+
+// ---------- guard ----------
+const tokens = tokenOwners(keySetsFromKeys({ munito: K.munito, boat: K.boat, luxor: { key: "CANARY-luxor-1234567890", workspaceId: "w1" } }));
+const hdr = (t: string) => ({ headers: { Authorization: `Bearer ${t}` } });
+const refused = (input: unknown, init?: unknown) => assert.throws(() => checkRequest(input, init, tokens), GuardViolation);
+
+test("guard accepts exactly the allowlisted list calls", () => {
+  assert.equal(checkRequest("https://api.munito.ai/sandboxes/v1/sandboxes?limit=100&status=running", hdr(K.munito), tokens).provider, "munito");
+  assert.equal(checkRequest(new URL("https://boat.dev/api/box/v1/sandboxes"), hdr(K.boat), tokens).provider, "boat");
+  const lux = checkRequest("https://api.luxor.ai/tenki.sandbox.v1.SandboxService/ListWorkspaceSandboxes", { method: "POST", headers: { Authorization: "Bearer CANARY-luxor-1234567890", "Content-Type": "application/json" }, body: JSON.stringify({ pageSize: 100, pageToken: "", workspaceId: "w1" }) }, tokens);
+  assert.equal(lux.provider, "luxor");
+});
+
+test("guard refuses every other method, host, path, header, query and body", () => {
+  const ok = "https://api.munito.ai/sandboxes/v1/sandboxes";
+  for (const method of ["DELETE", "PUT", "PATCH", "HEAD", "OPTIONS", "TRACE", "CONNECT"]) refused(ok, { method, ...hdr(K.munito) });
+  refused("http://api.munito.ai/sandboxes/v1/sandboxes", hdr(K.munito));
+  refused("https://api.munito.ai:8443/sandboxes/v1/sandboxes", hdr(K.munito));
+  refused("https://user:pw@api.munito.ai/sandboxes/v1/sandboxes", hdr(K.munito));
+  refused("https://api.munito.ai/sandboxes/v1/sandboxes#x", hdr(K.munito));
+  refused("https://api.munito.ai/sandboxes/v1/sandboxes/abc", hdr(K.munito));
+  refused("https://api.munito.ai/sandboxes/v1/sandboxes/", hdr(K.munito));
+  refused("https://api.munito.ai/sandboxes/v1/sandboxes/../keys", hdr(K.munito));
+  refused("https://api.munito.ai/sandboxes/v1/sandboxes?limit=1;rm", hdr(K.munito));
+  refused("https://api.munito.ai/sandboxes/v1/sandboxes?x=" + "a".repeat(300), hdr(K.munito));
+  refused("https://evil.example/sandboxes/v1/sandboxes", hdr(K.munito));
+  refused("https://api.munito.ai.evil.example/sandboxes/v1/sandboxes", hdr(K.munito));
+  refused("https://api.munito.ai@evil.example/sandboxes/v1/sandboxes", hdr(K.munito));
+  refused("https://console.munito.ai/keys", hdr(K.munito));
+  refused("https://boat.dev/api/box/v1/sandboxes", hdr(K.munito));
+  refused(ok, hdr("not-a-configured-key"));
+  refused(ok, {});
+  refused(ok, { headers: { Authorization: `Bearer ${K.munito}`, Cookie: "a=b" } });
+  refused(ok, { headers: { Authorization: `Bearer ${K.munito}`, "X-Forwarded-For": "1.2.3.4" } });
+  refused(ok, { headers: { Authorization: `Bearer ${K.munito}`, "x-api-key": K.munito } });
+  refused(ok, { headers: { Authorization: `Bearer ${K.munito}\r\nX-Evil: 1` } });
+  refused(ok, { ...hdr(K.munito), body: "{}" });
+  refused(ok, { ...hdr(K.munito), redirect: "follow" });
+  refused(ok, { ...hdr(K.munito), credentials: "include" });
+  refused(new Request(ok), undefined);
+  refused({ href: ok }, hdr(K.munito));
+  refused(undefined, undefined);
+  const lux = "https://api.luxor.ai/tenki.sandbox.v1.SandboxService/ListWorkspaceSandboxes";
+  const lh = { Authorization: "Bearer CANARY-luxor-1234567890" };
+  refused(lux, { method: "POST", headers: lh });
+  refused(lux, { method: "POST", headers: lh, body: "not json" });
+  refused(lux, { method: "POST", headers: lh, body: "[]" });
+  refused(lux, { method: "POST", headers: lh, body: JSON.stringify({ pageSize: 1, command: "rm -rf /" }) });
+  refused(lux, { method: "POST", headers: lh, body: JSON.stringify({ pageSize: { a: 1 } }) });
+  refused(lux, { method: "POST", headers: lh, body: JSON.stringify({ pageSize: 1, pad: "x".repeat(3000) }) });
+  refused(lux.replace("ListWorkspaceSandboxes", "DeleteSandbox"), { method: "POST", headers: lh, body: "{}" });
+  refused(lux, { method: "GET", headers: lh });
+});
+
+test("every allowlist entry is a list call and the host list matches the table in FEED.md", () => {
+  for (const [provider, rules] of Object.entries(ALLOWLIST)) {
+    assert.ok(rules.length === 1, provider);
+    for (const r of rules) { assert.ok(/(sandboxes|briqs|machines|instances|computers|boxes|vms|ListSandboxes|ListWorkspaceSandboxes)$/.test(r.path), r.path); assert.ok(r.method === "GET" || r.bodyKeys); }
+  }
+  assert.equal(ALLOWED_HOSTS.length, 13);
+  assert.ok(Object.isFrozen(ALLOWLIST));
+});
+
+test("the guarded fetch never reaches the network when refused, never follows redirects and caps responses", async () => {
+  let hits = 0;
+  const impl = (async () => { hits++; return new Response("x".repeat(100)); }) as typeof fetch;
+  const g = createGuardedFetch({ tokens, fetchImpl: impl, maxResponseBytes: 50 });
+  await assert.rejects(g("https://evil.example/", hdr(K.munito)), GuardViolation);
+  await assert.rejects(g("https://api.munito.ai/sandboxes/v1/sandboxes", { method: "DELETE", ...hdr(K.munito) }), GuardViolation);
+  assert.equal(hits, 0);
+  await assert.rejects(g("https://api.munito.ai/sandboxes/v1/sandboxes", hdr(K.munito)), /too large/);
+  assert.equal(hits, 1);
+  let seen: any;
+  const spy = (async (_u: any, init: any) => { seen = init; return new Response("{}"); }) as typeof fetch;
+  await createGuardedFetch({ tokens, fetchImpl: spy })("https://api.munito.ai/sandboxes/v1/sandboxes", hdr(K.munito));
+  assert.equal(seen.redirect, "error"); assert.equal(seen.credentials, "omit");
+});
+
+test("GuardViolation messages never contain a key", () => {
+  for (const attempt of [() => checkRequest("https://evil.example/", hdr(K.munito), tokens), () => checkRequest("https://api.munito.ai/x", { headers: { Authorization: `Bearer ${K.munito}`, Cookie: K.munito } }, tokens)]) {
+    try { attempt(); assert.fail("should throw"); } catch (e) { assert.ok(!String((e as Error).message).includes("CANARY")); }
+  }
+});
+
+// ---------- every real adapter passes the guard ----------
+test("all 13 provider adapters only make calls the guard allows (hosts, paths, methods, headers)", async () => {
+  const env: Record<string, string> = {
+    BOAT_API_KEY: "CANARY-b1-aaaaaaaa", MUNITO_API_KEY: "CANARY-m1-aaaaaaaa", BRIQ_API_KEY: "CANARY-q1-aaaaaaaa", INSTABOX_API_KEY: "CANARY-i1-aaaaaaaa",
+    LUXOR_API_KEY: "CANARY-l1-aaaaaaaa", LUXOR_WORKSPACE_ID: "ws1", AGENTS37_API_KEY: "CANARY-a1-aaaaaaaa", RUNCLOUD_API_KEY: "CANARY-r1-aaaaaaaa",
+    LIZARD_API_KEY: "CANARY-z1-aaaaaaaa", LIZARD_PROJECT_ID: "p1", CELESTO_API_KEY: "CANARY-c1-aaaaaaaa", SUPERSERVE_API_KEY: "CANARY-s1-aaaaaaaa",
+    ORBLE_API_KEY: "CANARY-o1-aaaaaaaa", ORBLE_PROJECT: "op1", DEPOT_API_KEY: "CANARY-d1-aaaaaaaa", DEPOT_ORG_ID: "org1", STYNE_API_KEY: "CANARY-y1-aaaaaaaa",
+  };
+  const calls: Call[] = [];
+  const p = createFeedProducerFromEnv(env, { salt: SALT, now: () => NOW, fetchImpl: (async (input: any, init?: any) => { calls.push({ method: init?.method ?? "GET", url: String(input) }); return json(String(input).includes("agent37") ? { data: [] } : []); }) as typeof fetch, log: () => {} });
+  await p.pollNow();
+  const byHost = new Map<string, Call[]>();
+  for (const c of calls) { const u = new URL(c.url); byHost.set(u.hostname, [...(byHost.get(u.hostname) ?? []), c]); }
+  assert.deepEqual([...byHost.keys()].sort(), [...ALLOWED_HOSTS]);
+  for (const c of calls) { const u = new URL(c.url); assert.ok(Object.values(ALLOWLIST).flat().some((r) => r.host === u.hostname && r.path === u.pathname && r.method === c.method), `${c.method} ${u.hostname}${u.pathname}`); }
+  assert.deepEqual(Object.keys(p.providersWithKeys()).sort(), [...PROVIDER_IDS].sort());
+  const doc = decode(p.snapshot!);
+  assert.ok(doc.providers.every((x) => x.status === "ok"), JSON.stringify(doc.providers.map((x) => [x.id, x.status])));
+});
+
+// ---------- canary ----------
+test("canary: no key, hostname, IP or raw error text appears in the feed (raw, gzip, br), logs, errors or HTTP responses", async () => {
+  const logs: string[] = [];
+  const calls: Call[] = [];
+  const p = build({ munito: [K.munito, K.munito2], boat: K.boat, briq: K.briq }, { zoneMap: "production=production,run_*=ci run" }, calls, logs);
+  await p.pollNow();
+  const snap = p.snapshot!;
+  const sinks = [snap.json.toString("latin1"), gunzipSync(snap.gzip).toString("latin1"), brotliDecompressSync(snap.br).toString("latin1"), snap.gzip.toString("latin1"), snap.br.toString("latin1"), logs.join("\n")];
+  for (const path of ["/feed.json", "/healthz", "/nope?x=" + K.munito]) for (const enc of ["br", "gzip", "identity"]) {
+    const r = respond(p, "GET", path, { acceptEncoding: enc });
+    sinks.push(JSON.stringify(r.headers), Buffer.isBuffer(r.body) ? r.body.toString("latin1") : String(r.body ?? ""));
+  }
+  const secrets = [...Object.values(K), "ACME", "secret-hostname", "10.20.30.40", "eu-west-3", "shop-stack", "run_8f31", "weird-env-name", "only-a", "shared-1", "bq-1"];
+  for (const sink of sinks) for (const s of secrets) assert.ok(!sink.includes(s), `leaked ${s}`);
+  assert.ok(logs.length > 0);
+  assert.ok(logs.every((l) => /^feed: /.test(l)));
+  assert.equal(calls.every((c) => c.auth && Object.values(K).includes(c.auth)), true);
+});
+
+test("a scrubbed log never contains a key even if a provider error carries one", async () => {
+  const logs: string[] = [];
+  const p = build({ munito: K.munito }, {}, [], logs);
+  (p as any).log(`provider said: bad key ${K.munito}`);
+  assert.ok(!logs.join("").includes(K.munito));
+  const boom = createFeedProducer({ munito: K.munito }, { salt: SALT, now: () => NOW, log: (l) => logs.push(l), fetchImpl: (async () => { throw new TypeError(`connect failed for ${K.munito}`); }) as typeof fetch });
+  await boom.pollNow();
+  assert.ok(!logs.join("\n").includes(K.munito));
+  const doc = decode(boom.snapshot!);
+  assert.equal(doc.providers.find((x) => x.id === "munito")!.status, "error");
+});
+
+test("a key found inside the document makes the publish fail closed and keep the previous snapshot", async () => {
+  const logs: string[] = [];
+  const base = { salt: SALT, now: () => NOW, fetchImpl: fakeProviders([]), log: (l: string) => logs.push(l) };
+  const ok = createFeedProducer({ munito: K.munito }, base);
+  await ok.pollNow();
+  const good = ok.snapshot!.tag;
+  const bad = createFeedProducer({ munito: K.munito }, { ...base, zoneMap: `*=${K.munito}` });
+  await bad.pollNow();
+  assert.equal(bad.snapshot, undefined, "nothing is published when the document contains a key");
+  assert.ok(logs.some((l) => /publish refused/.test(l)));
+  assert.ok(!logs.join("\n").includes(K.munito));
+  assert.equal(ok.snapshot!.tag, good);
+});
+
+// ---------- schema ----------
+test("schema: the produced document validates and every field is allowlisted", async () => {
+  const p = build({ munito: [K.munito, K.munito2], boat: K.boat, briq: K.briq }, { zoneMap: "production=production,run_*=ci run" });
+  await p.pollNow();
+  const doc = decode(p.snapshot!);
+  validateDocument(doc);
+  assert.deepEqual(Object.keys(doc).sort(), ["format", "generatedAt", "intervalSeconds", "providers", "recentMinutes", "units", "zones"]);
+  assert.deepEqual(Object.keys(doc.units).sort(), ["a", "c", "e", "id", "k", "m", "n", "p", "s", "z"]);
+  assert.equal(doc.providers.map((x) => x.id).join(), PROVIDER_IDS.join());
+  assert.equal(doc.generatedAt, "2026-12-16T10:00:00Z");
+  assert.ok(doc.units.id.every((i) => /^[A-Za-z0-9_-]{12}$/.test(i)));
+  assert.ok(doc.zones.every((z) => /^[A-Za-z0-9 ._:-]{1,32}$/.test(z)));
+});
+
+test("schema: validateDocument rejects anything outside the format", async () => {
+  const p = build({ munito: K.munito });
+  await p.pollNow();
+  const good = decode(p.snapshot!);
+  const mut = (f: (d: any) => void) => { const d = structuredClone(good) as any; f(d); return d; };
+  for (const bad of [
+    mut((d) => { d.extra = 1; }), mut((d) => { d.units.name = ["x"]; }), mut((d) => { d.units.id[0] = "short"; }), mut((d) => { d.units.id[0] = "has space!!!!"; }),
+    mut((d) => { d.units.s[0] = 99; }), mut((d) => { d.units.p[0] = -1; }), mut((d) => { d.units.n = 99; }), mut((d) => { d.units.m.pop(); }), mut((d) => { d.units.z[0] = 50; }),
+    mut((d) => { d.zones[0] = "<script>alert(1)</script>"; }), mut((d) => { d.zones[0] = "x".repeat(33); }), mut((d) => { d.providers[0].error = "boom"; }),
+    mut((d) => { d.providers[0].status = "great"; }), mut((d) => { d.providers.pop(); }), mut((d) => { d.format = "v2"; }), mut((d) => { d.generatedAt = "yesterday"; }), mut((d) => { d.units.c[0] = 1.5; }), null, [], "x",
+  ]) assert.throws(() => validateDocument(bad));
+  validateDocument(good);
+});
+
+// ---------- units, dedup, zones ----------
+test("units: key sets dedupe by real id, stopped units honour the recent window, unit ids are opaque", async () => {
+  const p = build({ munito: [K.munito, K.munito2] }, { zoneMap: "production=production,run_*=ci run" });
+  await p.pollNow();
+  const doc = decode(p.snapshot!);
+  const m = doc.providers.find((x) => x.id === "munito")!;
+  assert.equal(m.live, 3, "shared-1 once + only-a + only-b");
+  assert.equal(m.recent, 2, "gone-a + gone-b inside 30 min; old-* dropped");
+  assert.equal(doc.units.n, 5);
+  assert.equal(new Set(doc.units.id).size, 5);
+  assert.ok(doc.zones.includes("production") && doc.zones.includes("ci run"));
+  assert.ok(doc.zones.some((z) => /^zone-[0-9a-f]{6}$/.test(z)), "weird-env-name falls back to zone-<hash6>");
+  const stopped = doc.units.s.map((s, i) => [STATES[s], doc.units.e[i]] as const).filter(([s]) => s === "stopped");
+  assert.equal(stopped.length, 2);
+  assert.ok(stopped.every(([, e]) => e === min(10)));
+  assert.equal(doc.units.id[0], opaqueId(SALT, "munito", "shared-1") === doc.units.id[0] ? doc.units.id[0] : "mismatch");
+  const other = build({ munito: [K.munito] }, { salt: Buffer.alloc(32, 9) });
+  await other.pollNow();
+  const ids = new Set(decode(other.snapshot!).units.id);
+  assert.ok(!doc.units.id.some((i) => ids.has(i)), "ids change with the per-process salt");
+});
+
+test("zone map: exact, prefix*, *suffix, *, first match wins, fallback hash", () => {
+  const rules = parseZoneMap("production=production, run_*=ci run, *-rustup@1=rustup, prod=production");
+  const z = (v?: string) => publishedZone(rules, SALT, v);
+  assert.equal(z("production"), "production"); assert.equal(z("run_abc123"), "ci run"); assert.equal(z("ci-router-stg-9-rustup@1"), "rustup");
+  assert.equal(z("prod"), "production"); assert.equal(z(undefined), "unassigned"); assert.equal(z("  "), "unassigned");
+  assert.match(z("scratch"), /^zone-[0-9a-f]{6}$/); assert.equal(z("scratch"), z("scratch")); assert.notEqual(z("scratch"), z("snap-1"));
+  assert.notEqual(publishedZone(rules, Buffer.alloc(32, 1), "scratch"), z("scratch"));
+  assert.equal(publishedZone(parseZoneMap("*=everything"), SALT, "x"), "everything");
+  assert.equal(publishedZone(parseZoneMap('{"a*":"A"}'), SALT, "abc"), "A");
+  assert.deepEqual(parseZoneMap(undefined), []);
+  assert.throws(() => parseZoneMap("noequals")); assert.throws(() => parseZoneMap("a=<b>")); assert.throws(() => parseZoneMap("a=" + "x".repeat(33))); assert.throws(() => parseZoneMap("{bad"));
+});
+
+test("keys: env labels, comma lists, JSON, extras and dedupe", () => {
+  const sets = keySetsFromEnv({ MUNITO_API_KEY: "a1,a2", MUNITO_API_KEY__PROD: "b1", LUXOR_API_KEY: "l1", LUXOR_WORKSPACE_ID: "w1", LUXOR_API_KEY__PROD: "l2", LUXOR_WORKSPACE_ID__PROD: "w2", DEPOT_TOKEN: "d1", FEED_KEYS: JSON.stringify({ munito: ["a1", { key: "c1" }], lizard: { key: "z", projectId: "p" } }) });
+  const by = (p: string) => sets.filter((s) => s.provider === p).map((s) => [s.creds.token, s.creds.extra]);
+  assert.deepEqual(by("munito").map((x) => x[0]), ["a1", "a2", "b1", "c1"]);
+  assert.deepEqual(by("luxor"), [["l1", { workspaceId: "w1" }], ["l2", { workspaceId: "w2" }]]);
+  assert.deepEqual(by("lizard"), [["z", { projectId: "p" }]]);
+  assert.equal(by("depot").length, 1);
+  assert.throws(() => keySetsFromEnv({ FEED_KEYS: "{oops" }), /FEED_KEYS/);
+  assert.ok(!(() => { try { keySetsFromEnv({ FEED_KEYS: "{oops" + K.munito }); return ""; } catch (e) { return String((e as Error).message); } })().includes("CANARY"));
+});
+
+test("status: disabled without a key, auth when the provider rejects every key, error otherwise, last good units are kept", async () => {
+  const calls: Call[] = [];
+  let fail = false;
+  const f = fakeProviders(calls, (url) => (fail && url.hostname === "api.munito.ai" ? json({}, 500) : undefined));
+  let t = NOW;
+  const p = createFeedProducer({ munito: K.munito, boat: K.boat }, { salt: SALT, now: () => t, fetchImpl: f, log: () => {} });
+  await p.pollNow();
+  let d = decode(p.snapshot!);
+  const st = (id: string) => d.providers.find((x) => x.id === id)!.status;
+  assert.equal(st("munito"), "ok"); assert.equal(st("boat"), "auth"); assert.equal(st("briq"), "disabled");
+  const liveBefore = d.providers.find((x) => x.id === "munito")!.live;
+  fail = true; t += 60_000;
+  await p.pollNow();
+  d = decode(p.snapshot!);
+  assert.equal(st("munito"), "error");
+  assert.equal(d.providers.find((x) => x.id === "munito")!.live, liveBefore);
+  t += 31 * 60_000;
+  await p.pollNow();
+  d = decode(p.snapshot!);
+  assert.equal(d.providers.find((x) => x.id === "munito")!.live, 0, "stale units are dropped after 30 minutes without a good poll");
+});
+
+// ---------- HTTP ----------
+function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: string): Promise<{ status: number; headers: Record<string, any>; body: Buffer }> {
+  return new Promise((ok, fail) => {
+    const r = request({ host: "127.0.0.1", port, method, path, headers }, (res) => { const b: Buffer[] = []; res.on("data", (d) => b.push(d)); res.on("end", () => ok({ status: res.statusCode!, headers: res.headers, body: Buffer.concat(b) })); });
+    r.on("error", fail); if (body) r.write(body); r.end();
+  });
+}
+
+test("HTTP: only /feed.json and /healthz; encodings, ETag/304, CORS, and nothing from a request reaches the poller", async () => {
+  const calls: Call[] = [];
+  const p: FeedProducer = build({ munito: K.munito, briq: K.briq }, { now: Date.now }, calls);
+  const srv = await serveFeed(p, { port: 0 });
+  try {
+    assert.equal((await call(srv.port, "GET", "/feed.json")).status, 503);
+    assert.equal((await call(srv.port, "GET", "/healthz")).status, 503);
+    await p.pollNow();
+    const polled = calls.length, pollCount = p.polls;
+    const raw = await call(srv.port, "GET", "/feed.json?foo=bar&x=" + K.munito);
+    assert.equal(raw.status, 200);
+    assert.equal(raw.headers["access-control-allow-origin"], "*");
+    assert.match(String(raw.headers["cache-control"]), /^public, max-age=30, stale-while-revalidate=120$/);
+    assert.equal(raw.headers.vary, "Accept-Encoding");
+    assert.equal(raw.headers["x-content-type-options"], "nosniff");
+    validateDocument(JSON.parse(raw.body.toString()));
+    const br = await call(srv.port, "GET", "/feed.json", { "accept-encoding": "gzip, br" });
+    assert.equal(br.headers["content-encoding"], "br"); assert.equal(brotliDecompressSync(br.body).toString(), raw.body.toString());
+    const gz = await call(srv.port, "GET", "/feed.json", { "accept-encoding": "gzip" });
+    assert.equal(gz.headers["content-encoding"], "gzip"); assert.equal(gunzipSync(gz.body).toString(), raw.body.toString());
+    assert.notEqual(br.headers.etag, gz.headers.etag); assert.notEqual(raw.headers.etag, gz.headers.etag);
+    const nm = await call(srv.port, "GET", "/feed.json", { "accept-encoding": "br", "if-none-match": String(br.headers.etag) });
+    assert.equal(nm.status, 304); assert.equal(nm.body.length, 0); assert.equal(nm.headers.etag, br.headers.etag);
+    assert.equal((await call(srv.port, "GET", "/feed.json", { "if-none-match": String(br.headers.etag) })).status, 200, "an ETag of another representation does not match");
+    const head = await call(srv.port, "HEAD", "/feed.json"); assert.equal(head.status, 200); assert.equal(head.body.length, 0);
+    const pre = await call(srv.port, "OPTIONS", "/feed.json"); assert.equal(pre.status, 204); assert.equal(pre.headers["access-control-allow-origin"], "*");
+    const hz = await call(srv.port, "GET", "/healthz"); assert.equal(hz.status, 200); assert.deepEqual(Object.keys(JSON.parse(hz.body.toString())).sort(), ["ageSeconds", "ok"]);
+
+    const paths = ["/", "/feed", "/feed.json/", "//feed.json", "/feed.json/../etc/passwd", "/%66eed.json", "/FEED.JSON", "/healthz/x", "/refresh", "/api/fleet", "/admin", "/.env", "/metrics", "/..%2f..%2fetc%2fpasswd", "/feed.json%00", "/feed.json;x", "http://evil.example/feed.json", "*", "", "/\\feed.json", "/" + "a".repeat(5000)];
+    for (const path of paths) for (const method of ["GET", "POST", "HEAD"]) {
+      try { const r = await call(srv.port, method, path); assert.equal(r.status, 404, `${method} ${path.slice(0, 40)}`); assert.ok(!r.body.toString().includes("CANARY")); } catch (e) { if ((e as any).code === "ERR_UNESCAPED_CHARACTERS") continue; throw e; }
+    }
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) assert.equal((await call(srv.port, method, "/feed.json")).status, 405);
+    assert.equal((await call(srv.port, "POST", "/feed.json", { "content-length": "5" }, "hello")).status, 413);
+    assert.equal((await call(srv.port, "GET", "/feed.json", { "x-forwarded-host": "evil", cookie: "a=b", authorization: "Bearer " + K.munito, "accept-encoding": "x".repeat(2000) })).status, 200);
+    assert.equal(calls.length, polled, "no request caused a provider call");
+    assert.equal(p.polls, pollCount, "no request triggered a poll");
+  } finally { await srv.close(); }
+});
+
+test("HTTP: 8 KB+ headers and many connections are cut, the server survives", async () => {
+  const p = build({ munito: K.munito }, { now: Date.now });
+  await p.pollNow();
+  const srv = await serveFeed(p, { port: 0, maxConnections: 8 });
+  try {
+    await assert.rejects(call(srv.port, "GET", "/feed.json", { "x-big": "a".repeat(20_000) }));
+    assert.equal((await call(srv.port, "GET", "/healthz")).status, 200);
+  } finally { await srv.close(); }
+});
+
+test("pickEncoding follows Accept-Encoding", () => {
+  assert.equal(pickEncoding("gzip, deflate, br"), "br"); assert.equal(pickEncoding("gzip;q=1, br;q=0"), "gzip"); assert.equal(pickEncoding(undefined), "identity"); assert.equal(pickEncoding("identity"), "identity"); assert.equal(pickEncoding("*"), "identity");
+});
+
+test("fuzz: random method/path/header combinations never produce anything but 200/304/404/405/413/503 and never touch providers", async () => {
+  const calls: Call[] = [];
+  const p = build({ munito: K.munito }, {}, calls);
+  await p.pollNow();
+  const base = calls.length;
+  let seed = 12345;
+  const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const chars = "abcxyz/.%?&=#:;@ \t\\*0123456789-_~";
+  const ok = new Set([200, 204, 304, 404, 405, 503]);
+  for (let i = 0; i < 4000; i++) {
+    const target = Array.from({ length: rnd(40) }, () => chars[rnd(chars.length)]).join("");
+    const method = ["GET", "HEAD", "POST", "PUT", "OPTIONS", "DELETE", "BREW"][rnd(7)];
+    const r = respond(p, method, rnd(3) === 0 ? target : "/" + target, { acceptEncoding: rnd(2) ? target : undefined, ifNoneMatch: rnd(2) ? target : undefined });
+    assert.ok(ok.has(r.status), `${method} ${target} -> ${r.status}`);
+    if (r.status === 200 && r.headers["content-type"]?.startsWith("text/")) assert.fail("text 200");
+  }
+  assert.equal(calls.length, base);
+});

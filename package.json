@@ -18,7 +18,12 @@
     },
     "./frontend": "./dist/index.html",
     "./dist/*": "./dist/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./feed": {
+      "types": "./dist-server/types/server/lib.d.ts",
+      "import": "./dist-server/lib.mjs",
+      "default": "./dist-server/lib.mjs"
+    }
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
