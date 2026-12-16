@@ -19,6 +19,8 @@ Probed 2026-12-15 from a cloud machine with `curl`, sending `Origin: https://gou
 | orble | orble.tech (Linux boxes) | API key | `GET https://orble.tech/v1/boxes` | **Blocked**: OPTIONS 405, no CORS headers | medium (response schema undocumented) |
 | depot | depot.dev (CI + sandboxes) | API token (+ optional `x-depot-org`) | `POST https://api.depot.dev/depot.sandbox.v1.SandboxService/ListSandboxes` (Connect RPC JSON) | **Blocked**: preflight 405, no CORS headers | high |
 | styne | styne.ai (runner microVMs, VMs) | API key | `GET https://api.styne.ai/v1/vms` | **Blocked**: OPTIONS 405, no CORS headers | high (OpenAPI) |
+| avrea | avrea.com (VM sandboxes, CI runners) | service token / personal access token (Bearer) | `GET https://api.avrea.com/orgs/{org_id}/vms` (org from `/service-tokens/self` or `/users/me/organizations`; `limit<=100`, `cursor`) | not probed (producer-side only) | high (OpenAPI https://api.avrea.com/openapi.json) |
+| archil | archil.com (Firecracker sandboxes on durable disks) | API key (`key-…`, per region) | `GET https://control.<region>.archil.com/api/sandboxes` (regions: aws-us-east-1, aws-eu-west-1, aws-us-west-2, gcp-us-central1; no pagination) | not probed (producer-side only) | high (docs.archil.com OpenAPI) |
 
 **Usable live from a browser today: briq and lizard only.** Boat's API is allowlisted to its own desktop app, so "Sign in with Boat" is implemented (OAuth2 code + PKCE, no backend) but cannot complete from github.io until Boat (a) registers a public client_id with this redirect URI (no dynamic registration advertised) and (b) adds this origin to its CORS allowlist. The other 10 need provider-side CORS or a user-run proxy (an optional, off-by-default proxy URL field exists in the app).
 
@@ -41,6 +43,8 @@ No other provider offers browser redirect sign-in: all use API keys. Browser sig
 | orble | presets micro 1/2 GiB, s 2/4, m 4/8, l 8/16 (best effort) | best-effort | undocumented | no | `project` if present; `Orble-Project` header scopes the API |
 | depot | `resources.vcpus`, `.memoryMb`, `.diskGb` | created/assigned/starting→deploying, running, finished/cancelled→stopped, failed→error | `createdAt`; no region | no | `organizationId` (no label field) |
 | styne | `vcpus`, `memory_mib` | running, paused→sleeping, starting→deploying, ended→stopped, other→error | `region`, `created_at` | no | `metadata.project`, then `metadata.repo` |
+| avrea | `cpu_count`, `memory_mb`, `disk_gb` | RUNNING→running; PENDING,STARTING→deploying; PAUSED→sleeping; PAUSING,STOPPING,DELETING→stopping; STOPPED,DELETED→stopped; FAILED→error | `created_at`, `stopped_at`; zone = `repository_full_name` (kind repo) |
+| archil | `vcpu_count`, `mem_size_mib` | running→running; pending→deploying; paused→sleeping; pausing,stopping,deleting→stopping; stopped,exited,deleted→stopped; failed→error | `created_at`, `finished_at`; no zone field (unassigned) |
 
 **Current command:** none of the 13 list APIs return the running command. The app shows "running: <cmd>" only when an adapter supplies `command` (demo mode does); otherwise the bubble shows plain "running". Per-sandbox exec/process endpoints exist at some providers but would need N extra authenticated calls per poll.
 

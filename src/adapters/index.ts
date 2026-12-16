@@ -15,12 +15,12 @@ function normalised(a: ProviderAdapter): ProviderAdapter {
 import { boatAdapter } from "./boat"; import { munitoAdapter } from "./munito"; import { briqAdapter } from "./briq";
 import { instaboxAdapter } from "./instabox"; import { luxorAdapter } from "./luxor"; import { agents37Adapter } from "./agents37";
 import { runcloudAdapter } from "./runcloud"; import { lizardAdapter } from "./lizard"; import { celestoAdapter } from "./celesto";
-import { superserveAdapter } from "./superserve"; import { orbleAdapter } from "./orble"; import { depotAdapter } from "./depot"; import { styneAdapter } from "./styne";
+import { superserveAdapter } from "./superserve"; import { orbleAdapter } from "./orble"; import { depotAdapter } from "./depot"; import { styneAdapter } from "./styne"; import { avreaAdapter } from "./avrea"; import { archilAdapter } from "./archil";
 
 const RAW: Record<ProviderId, ProviderAdapter> = {
   boat: boatAdapter, munito: munitoAdapter, briq: briqAdapter, instabox: instaboxAdapter, luxor: luxorAdapter,
   agents37: agents37Adapter, runcloud: runcloudAdapter, lizard: lizardAdapter, celesto: celestoAdapter,
-  superserve: superserveAdapter, orble: orbleAdapter, depot: depotAdapter, styne: styneAdapter,
+  superserve: superserveAdapter, orble: orbleAdapter, depot: depotAdapter, styne: styneAdapter, avrea: avreaAdapter, archil: archilAdapter,
 };
 
 export const ADAPTERS = Object.fromEntries(Object.entries(RAW).map(([id, a]) => [id, normalised(a)])) as Record<ProviderId, ProviderAdapter>;

@@ -31,3 +31,26 @@ export function publishedZone(rules: readonly ZoneRule[], salt: Buffer, raw: str
   for (const r of rules) if (matches(r.pattern, value)) return r.label;
   return `zone-${createHmac("sha256", salt).update(`zone|${value}`).digest("hex").slice(0, 6)}`;
 }
+
+/** FEED_ZONE_INCLUDE / FEED_ZONE_EXCLUDE: comma separated patterns (exact, `prefix*`, `*suffix`, `*`) or a JSON array, matched against the RAW zone value before any mapping. The literal `unassigned` selects units that have no zone value. */
+export function parseZonePatterns(input: string | readonly string[] | undefined, name = "FEED_ZONE_INCLUDE"): string[] {
+  if (input === undefined) return [];
+  let list: unknown[];
+  if (typeof input !== "string") list = [...input];
+  else if (input.trim().startsWith("[")) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(input); } catch { throw new Error(`${name} is not valid JSON`); }
+    if (!Array.isArray(parsed)) throw new Error(`${name} must be an array`);
+    list = parsed;
+  } else list = input.split(",");
+  const out = list.map((p) => (typeof p === "string" ? p.trim() : "")).filter(Boolean);
+  if (out.some((p) => p.length > 128)) throw new Error(`${name}: pattern too long`);
+  if (list.some((p) => typeof p !== "string")) throw new Error(`${name}: patterns must be strings`);
+  return out;
+}
+
+export function zoneSelected(include: readonly string[], exclude: readonly string[], raw: string | undefined): boolean {
+  const value = raw?.trim() || "unassigned";
+  if (include.length && !include.some((p) => matches(p, value))) return false;
+  return !exclude.some((p) => matches(p, value));
+}

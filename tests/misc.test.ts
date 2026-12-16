@@ -13,7 +13,7 @@ test(".env.example lists every provider variable", () => {
     assert.match(text, new RegExp(`^${spec.key}=`, "m"), spec.key);
     for (const v of Object.values(spec.extra ?? {})) assert.match(text, new RegExp(`^# ${v}=`, "m"), v);
   }
-  assert.equal(Object.keys(ENV_SPECS).length, 13);
+  assert.equal(Object.keys(ENV_SPECS).length, 15);
 });
 
 test("parseEnv handles quotes, comments and export", () => {

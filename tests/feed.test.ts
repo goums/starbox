@@ -6,7 +6,7 @@ import { ALLOWED_HOSTS, ALLOWLIST, GuardViolation, checkRequest, createGuardedFe
 import { createFeedProducer, createFeedProducerFromEnv, type FeedProducer } from "../server/feed/producer";
 import { serveFeed, respond, pickEncoding } from "../server/feed/http";
 import { keySetsFromEnv, keySetsFromKeys, tokenOwners } from "../server/feed/keys";
-import { parseZoneMap, publishedZone } from "../server/feed/zonemap";
+import { parseZoneMap, parseZonePatterns, publishedZone, zoneSelected } from "../server/feed/zonemap";
 import { validateDocument, PROVIDER_IDS, STATES, type FeedDocument } from "../server/feed/spec";
 import { opaqueId } from "../server/feed/anonymize";
 
@@ -110,10 +110,10 @@ test("guard refuses every other method, host, path, header, query and body", () 
 
 test("every allowlist entry is a list call and the host list matches the table in FEED.md", () => {
   for (const [provider, rules] of Object.entries(ALLOWLIST)) {
-    assert.ok(rules.length === (provider === "boat" ? 2 : 1), provider);
-    for (const r of rules) { assert.ok(/(sandboxes|briqs|machines|instances|computers|boxes|vms|ListSandboxes|ListWorkspaceSandboxes)$/.test(r.path), r.path); assert.ok(r.method === "GET" || r.bodyKeys); }
+    assert.ok(rules.length === ({ boat: 2, avrea: 3, archil: 4 } as Record<string, number>)[provider] || rules.length === 1, provider);
+    for (const r of rules) { assert.ok(/(sandboxes|briqs|machines|instances|computers|boxes|vms|ListSandboxes|ListWorkspaceSandboxes|self|organizations)$/.test(r.path), r.path); assert.ok(r.method === "GET" || r.bodyKeys); }
   }
-  assert.equal(ALLOWED_HOSTS.length, 13);
+  assert.equal(ALLOWED_HOSTS.length, 18);
   assert.ok(Object.isFrozen(ALLOWLIST));
 });
 
@@ -139,20 +139,21 @@ test("GuardViolation messages never contain a key", () => {
 });
 
 // ---------- every real adapter passes the guard ----------
-test("all 13 provider adapters only make calls the guard allows (hosts, paths, methods, headers)", async () => {
+test("all 15 provider adapters only make calls the guard allows (hosts, paths, methods, headers)", async () => {
   const env: Record<string, string> = {
     BOAT_API_KEY: "CANARY-b1-aaaaaaaa", MUNITO_API_KEY: "CANARY-m1-aaaaaaaa", BRIQ_API_KEY: "CANARY-q1-aaaaaaaa", INSTABOX_API_KEY: "CANARY-i1-aaaaaaaa",
     LUXOR_API_KEY: "CANARY-l1-aaaaaaaa", LUXOR_WORKSPACE_ID: "ws1", AGENTS37_API_KEY: "CANARY-a1-aaaaaaaa", RUNCLOUD_API_KEY: "CANARY-r1-aaaaaaaa",
     LIZARD_API_KEY: "CANARY-z1-aaaaaaaa", LIZARD_PROJECT_ID: "p1", CELESTO_API_KEY: "CANARY-c1-aaaaaaaa", SUPERSERVE_API_KEY: "CANARY-s1-aaaaaaaa",
     ORBLE_API_KEY: "CANARY-o1-aaaaaaaa", ORBLE_PROJECT: "op1", DEPOT_API_KEY: "CANARY-d1-aaaaaaaa", DEPOT_ORG_ID: "org1", STYNE_API_KEY: "CANARY-y1-aaaaaaaa",
+    AVREA_API_KEY: "CANARY-v1-aaaaaaaa", ARCHIL_API_KEY: "CANARY-h1-aaaaaaaa", ARCHIL_REGION: "aws-us-west-2",
   };
   const calls: Call[] = [];
-  const p = createFeedProducerFromEnv(env, { salt: SALT, now: () => NOW, fetchImpl: (async (input: any, init?: any) => { calls.push({ method: init?.method ?? "GET", url: String(input) }); return json(String(input).includes("agent37") ? { data: [] } : []); }) as typeof fetch, log: () => {} });
+  const p = createFeedProducerFromEnv(env, { salt: SALT, now: () => NOW, fetchImpl: (async (input: any, init?: any) => { calls.push({ method: init?.method ?? "GET", url: String(input) }); const u = String(input); return json(u.includes("agent37") ? { data: [] } : u.includes("archil.com") ? { success: true, data: { sandboxes: [] } } : u.includes("avrea.com") ? (u.includes("/vms") ? { data: [], pagination: {} } : { organization_id: "org1" }) : []); }) as typeof fetch, log: () => {} });
   await p.pollNow();
   const byHost = new Map<string, Call[]>();
   for (const c of calls) { const u = new URL(c.url); byHost.set(u.hostname, [...(byHost.get(u.hostname) ?? []), c]); }
-  assert.deepEqual([...byHost.keys()].sort(), [...ALLOWED_HOSTS]);
-  for (const c of calls) { const u = new URL(c.url); assert.ok(Object.values(ALLOWLIST).flat().some((r) => r.host === u.hostname && r.path === u.pathname && r.method === c.method), `${c.method} ${u.hostname}${u.pathname}`); }
+  assert.deepEqual([...byHost.keys()].sort(), ALLOWED_HOSTS.filter((h) => !/archil/.test(h) || h.includes("us-west-2")));
+  for (const c of calls) { const u = new URL(c.url); assert.ok(Object.values(ALLOWLIST).flat().some((r) => r.host === u.hostname && (r.pathRegex ? r.pathRegex.test(u.pathname) : r.path === u.pathname) && r.method === c.method), `${c.method} ${u.hostname}${u.pathname}`); }
   assert.deepEqual(Object.keys(p.providersWithKeys()).sort(), [...PROVIDER_IDS].sort());
   const doc = decode(p.snapshot!);
   assert.ok(doc.providers.every((x) => x.status === "ok"), JSON.stringify(doc.providers.map((x) => [x.id, x.status])));
@@ -433,4 +434,62 @@ test("review: the HTTP server times out idle and non-reading sockets", async () 
   const p = build({ munito: K.munito }, { now: Date.now });
   const srv = await serveFeed(p, { port: 0 });
   try { assert.equal(srv.server.timeout, 15_000); } finally { await srv.close(); }
+});
+
+test("avrea and archil: only the documented list routes pass the guard", () => {
+  const t = tokenOwners(keySetsFromKeys({ avrea: "CANARY-avrea-1234567890", archil: "CANARY-archil-1234567890" }));
+  const av = { headers: { Authorization: "Bearer CANARY-avrea-1234567890" } }, ar = { headers: { Authorization: "Bearer CANARY-archil-1234567890" } };
+  for (const ok of ["https://api.avrea.com/orgs/org_1/vms?limit=100&cursor=x", "https://api.avrea.com/service-tokens/self", "https://api.avrea.com/users/me/organizations?limit=100"]) assert.equal(checkRequest(ok, av, t).provider, "avrea");
+  for (const bad of ["https://api.avrea.com/orgs/org_1/vms/vm_1", "https://api.avrea.com/orgs/org_1/vms/vm_1/delete", "https://api.avrea.com/orgs/a/b/vms", "https://api.avrea.com/orgs//vms", "https://api.avrea.com/orgs/o%2F..%2Fx/vms", "https://api.avrea.com/orgs/org_1/repos", "https://api.avrea.com/service-tokens", "https://api.avrea.com/users/me"]) assert.throws(() => checkRequest(bad, av, t), GuardViolation, bad);
+  assert.throws(() => checkRequest("https://api.avrea.com/orgs/org_1/vms", { method: "DELETE", ...av }, t), GuardViolation);
+  assert.throws(() => checkRequest("https://api.avrea.com/orgs/org_1/vms", { method: "POST", ...av, body: "{}" }, t), GuardViolation);
+  for (const host of ["control.green.us-east-1.aws.prod.archil.com", "control.green.eu-west-1.aws.prod.archil.com", "control.green.us-west-2.aws.prod.archil.com", "control.blue.us-central1.gcp.prod.archil.com"]) assert.equal(checkRequest(`https://${host}/api/sandboxes`, ar, t).provider, "archil");
+  for (const bad of ["https://control.green.us-east-1.aws.prod.archil.com/api/sandboxes/abc", "https://control.green.us-east-1.aws.prod.archil.com/api/disks", "https://control.green.us-east-1.aws.prod.archil.com/api/tokens", "https://control.green.mars-1.aws.prod.archil.com/api/sandboxes", "https://api.archil.com/api/sandboxes"]) assert.throws(() => checkRequest(bad, ar, t), GuardViolation, bad);
+  assert.throws(() => checkRequest("https://control.green.us-east-1.aws.prod.archil.com/api/sandboxes", { method: "DELETE", ...ar }, t), GuardViolation);
+  assert.throws(() => checkRequest("https://api.avrea.com/orgs/org_1/vms", ar, t), GuardViolation, "key of another provider");
+});
+
+// ---------- zone include / exclude (two deployments, shared provider accounts) ----------
+function zoned(env: Record<string, string>) {
+  const f = fakeProviders([], (url) => (url.hostname === "api.munito.ai" ? json({ has_more: false, data: [
+    { id: "p1", status: "running", vcpus: 2, memory_mib: 2048, created_at: iso(5), metadata: { ci_router_env: "production" } },
+    { id: "p2", status: "running", vcpus: 2, memory_mib: 2048, created_at: iso(5), metadata: { ci_router_env: "prod" } },
+    { id: "s1", status: "running", vcpus: 2, memory_mib: 2048, created_at: iso(5), metadata: { ci_router_env: "staging" } },
+    { id: "s2", status: "paused", vcpus: 2, memory_mib: 2048, created_at: iso(5), metadata: { ci_router_run: "run_77" } },
+    { id: "u1", status: "running", vcpus: 2, memory_mib: 2048, created_at: iso(5) },
+    { id: "g1", status: "stopped", vcpus: 2, memory_mib: 2048, created_at: iso(50), ended_at: Math.floor(NOW / 1000) - 600, metadata: { ci_router_env: "production" } },
+  ] }) : undefined));
+  return createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito, ...env }, { salt: SALT, now: () => NOW, fetchImpl: f, log: () => {} });
+}
+const counts = (d: FeedDocument) => { const m = d.providers.find((x) => x.id === "munito")!; return [m.live, m.recent, d.units.n]; };
+
+test("zone filter: include/exclude on the RAW zone, before mapping, applied to live and recently stopped units", async () => {
+  const all = zoned({}); await all.pollNow();
+  assert.deepEqual(counts(decode(all.snapshot!)), [5, 1, 6]);
+  const prod = zoned({ FEED_ZONE_INCLUDE: "production,prod" }); await prod.pollNow();
+  assert.deepEqual(counts(decode(prod.snapshot!)), [2, 1, 3]);
+  const stg = zoned({ FEED_ZONE_EXCLUDE: "production,prod" }); await stg.pollNow();
+  assert.deepEqual(counts(decode(stg.snapshot!)), [3, 0, 3]);
+  const [a, b] = [decode(prod.snapshot!), decode(stg.snapshot!)];
+  assert.ok(!a.units.id.some((i) => b.units.id.includes(i)), "the two deployments publish disjoint units");
+  assert.equal(a.units.n + b.units.n, 6, "together they cover everything");
+  const globs = zoned({ FEED_ZONE_INCLUDE: "run_*,stag*" }); await globs.pollNow();
+  assert.equal(decode(globs.snapshot!).units.n, 2);
+  const none = zoned({ FEED_ZONE_INCLUDE: "unassigned" }); await none.pollNow();
+  assert.equal(decode(none.snapshot!).units.n, 1);
+  const both = zoned({ FEED_ZONE_INCLUDE: "*", FEED_ZONE_EXCLUDE: "unassigned,production" }); await both.pollNow();
+  assert.equal(decode(both.snapshot!).units.n, 3);
+  const mapped = zoned({ FEED_ZONE_INCLUDE: "production", FEED_ZONE_MAP: "production=Live" }); await mapped.pollNow();
+  assert.deepEqual(decode(mapped.snapshot!).zones, ["Live"], "the filter sees the raw value, the map names it");
+});
+
+test("zone filter: JSON arrays, whitespace and bad input", () => {
+  assert.deepEqual(parseZonePatterns('["a*", " b "]'), ["a*", "b"]); assert.deepEqual(parseZonePatterns(" a , ,b "), ["a", "b"]); assert.deepEqual(parseZonePatterns(undefined), []);
+  assert.throws(() => parseZonePatterns("[oops")); assert.throws(() => parseZonePatterns("[1]")); assert.throws(() => parseZonePatterns("x".repeat(200)));
+  assert.equal(zoneSelected(["a"], [], undefined), false); assert.equal(zoneSelected([], ["a*"], "abc"), false); assert.equal(zoneSelected([], [], undefined), true);
+});
+
+test("zone filter: FEED_MAX_UNITS applies after the filter", async () => {
+  const p = zoned({ FEED_ZONE_INCLUDE: "production,prod", FEED_MAX_UNITS: "2" }); await p.pollNow();
+  assert.equal(decode(p.snapshot!).units.n, 2);
 });

@@ -68,6 +68,14 @@ const cases: Case[] = [
   { id: "styne", url: /^https:\/\/api\.styne\.ai\/v1\/vms/, auth: ["authorization", "Bearer KEY"], count: 2,
     pages: [{ data: [{ id: "v1", state: "running", region: "iad", vcpus: 2, memory_mib: 4096, created_at: sb.created, metadata: { project: "ci" } }], has_more: true, next_cursor: "k" }, { data: [{ id: "v2", state: "paused" }], has_more: false }],
     expect: { id: "styne:v1", state: "running", vcpu: 2, memGb: 4, region: "iad", project: "ci" }, check: (c) => assert.match(c[1].url, /cursor=k/) },
+  { id: "avrea", url: /^https:\/\/api\.avrea\.com\/orgs\/org_1\/vms\?limit=100$/, auth: ["authorization", "Bearer KEY"], count: 3, extra: { orgId: "org_1" },
+    pages: [{ data: [{ customer_vm_id: "vm_1", display_name: "dev", state: "RUNNING", cpu_count: 4, memory_mb: 8192, disk_gb: 64, os_type: "linux", architecture: "x86_64", created_at: sb.created, repository_full_name: "acme/api" }, { customer_vm_id: "vm_2", display_name: "idle", state: "PAUSED", cpu_count: 2, memory_mb: 4096 }], pagination: { next_cursor: "c2" } },
+            { data: [{ customer_vm_id: "vm_3", state: "FAILED", stopped_at: sb.created }], pagination: { next_cursor: null } }],
+    expect: { id: "avrea:vm_1", name: "dev", state: "running", vcpu: 4, memGb: 8, diskGb: 64, project: "acme/api", projectSource: "repo" },
+    check: (c) => assert.match(c[1].url, /cursor=c2/) },
+  { id: "archil", url: /^https:\/\/control\.green\.eu-west-1\.aws\.prod\.archil\.com\/api\/sandboxes$/, auth: ["authorization", "Bearer KEY"], count: 3, extra: { region: "aws-eu-west-1" },
+    pages: [{ success: true, data: { sandboxes: [{ sandbox_id: "11111111-1111-4111-8111-111111111111", name: "agent-work", status: "running", vcpu_count: 2, mem_size_mib: 2048, created_at: sb.created, base_image: "ubuntu:24.04", platform: "amd64" }, { sandbox_id: "22222222-2222-4222-8222-222222222222", name: "p", status: "paused", vcpu_count: 1, mem_size_mib: 512 }, { sandbox_id: "33333333-3333-4333-8333-333333333333", name: "s", status: "exited", finished_at: sb.created }] } }],
+    expect: { name: "agent-work", state: "running", vcpu: 2, memGb: 2, createdAt: sb.created } },
 ];
 
 for (const c of cases) {
@@ -143,6 +151,38 @@ test("boat: falls back to the legacy route on 403, sends X-Boat-Org, maps stoppe
   assert.equal(JSON.stringify(calls[0].headers).includes("team_1"), true);
   assert.equal(units[0].state, "stopped"); assert.equal(units[0].stoppedAt, "2026-12-16T10:00:00Z"); assert.equal(units[0].project, "base"); assert.equal(units[0].projectSource, "environment");
   assert.equal(units[1].state, "deploying");
+});
+
+test("avrea: finds its organization from the service token, then from the user, and lists each", async () => {
+  const calls = stub([{ body: { organization_id: "org_9" } }, { body: { data: [{ customer_vm_id: "v", state: "STARTING" }], pagination: {} } }]);
+  const [u] = await ADAPTERS.avrea.list({ token: "KEY" });
+  assert.match(calls[0].url, /\/service-tokens\/self$/); assert.match(calls[1].url, /\/orgs\/org_9\/vms\?limit=100$/); assert.equal(u.state, "deploying");
+  const calls2 = stub([{ status: 403, body: {} }, { body: { data: [{ organization_id: "o1" }, { organization_id: "o2" }] } }, { body: { data: [], pagination: {} } }, { body: { data: [], pagination: {} } }]);
+  await ADAPTERS.avrea.list({ token: "KEY" });
+  assert.deepEqual(calls2.map((c) => new URL(c.url).pathname), ["/service-tokens/self", "/users/me/organizations", "/orgs/o1/vms", "/orgs/o2/vms"]);
+});
+
+test("avrea: stopped units carry stoppedAt; every state maps into the known vocabulary", async () => {
+  stub([{ body: { data: ["PENDING", "STARTING", "RUNNING", "PAUSING", "PAUSED", "STOPPING", "DELETING", "FAILED", "STOPPED", "WEIRD"].map((state, i) => ({ customer_vm_id: `v${i}`, state, stopped_at: "2026-12-16T10:00:00Z" })), pagination: {} } }]);
+  const u = await ADAPTERS.avrea.list({ token: "KEY", extra: { orgId: "o" } });
+  assert.deepEqual(u.map((x) => x.state), ["deploying", "deploying", "running", "stopping", "sleeping", "stopping", "stopping", "error", "stopped", "error"]);
+  assert.equal(u[8].stoppedAt, "2026-12-16T10:00:00Z"); assert.equal(u[0].stoppedAt, undefined);
+});
+
+test("archil: without a region it tries the default control plane and falls through the others only on auth failures", async () => {
+  const hosts: string[] = [];
+  globalThis.fetch = (async (input: any) => {
+    const host = new URL(String(input)).hostname; hosts.push(host);
+    return host.includes("eu-west-1") ? new Response(JSON.stringify({ success: true, data: { sandboxes: [{ sandbox_id: "a", name: "n", status: "running" }] } })) : new Response("{}", { status: 403 });
+  }) as typeof fetch;
+  const u = await ADAPTERS.archil.list({ token: "REGIONKEY" });
+  assert.equal(u.length, 1); assert.ok(hosts[0].includes("us-east-1")); assert.ok(hosts[hosts.length - 1].includes("eu-west-1"));
+  hosts.length = 0;
+  await ADAPTERS.archil.list({ token: "REGIONKEY" });
+  assert.deepEqual(hosts.map((h) => h.split(".")[2]), ["eu-west-1"], "the working region is remembered");
+  await assert.rejects(ADAPTERS.archil.list({ token: "K", extra: { region: "mars-1" } }), (e: ProviderError) => e.kind === "auth");
+  stub([{ status: 500, body: {} }]);
+  await assert.rejects(ADAPTERS.archil.list({ token: "OTHER" }), (e: ProviderError) => e.kind === "http");
 });
 
 test("projectSource is set if and only if a project was found, for every provider fixture", async () => {
