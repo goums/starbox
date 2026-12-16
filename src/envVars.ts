@@ -13,7 +13,7 @@ export interface EnvSpec {
 
 /** Local server (.env) configuration for every provider. Keep .env.example in sync (tests enforce it). */
 export const ENV_SPECS: Record<ProviderId, EnvSpec> = {
-  boat: { key: "BOAT_API_KEY", keyUrl: "https://boat.dev (account settings -> API keys; docs: https://docs.boat.dev)" },
+  boat: { key: "BOAT_API_KEY", extra: { org: "BOAT_ORG" }, keyUrl: "https://boat.dev (account settings -> API keys; docs: https://docs.boat.dev)" },
   munito: { key: "MUNITO_API_KEY", keyUrl: "https://console.munito.ai/keys" },
   briq: { key: "BRIQ_API_KEY", keyUrl: "https://briq.cloud (dashboard -> API keys; docs: https://briq.cloud/docs/api/overview)" },
   instabox: { key: "INSTABOX_API_KEY", keyUrl: "https://dashboard.instabox.sh/api-keys" },

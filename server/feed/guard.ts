@@ -4,7 +4,7 @@ import type { ProviderId } from "../../src/types";
 export interface Rule { method: "GET" | "POST"; host: string; path: string; bodyKeys?: readonly string[] }
 
 export const ALLOWLIST: Readonly<Record<ProviderId, readonly Rule[]>> = Object.freeze({
-  boat: [{ method: "GET", host: "boat.dev", path: "/api/box/v1/sandboxes" }],
+  boat: [{ method: "GET", host: "boat.dev", path: "/api/v1/sandboxes" }, { method: "GET", host: "boat.dev", path: "/api/box/v1/sandboxes" }],
   munito: [{ method: "GET", host: "api.munito.ai", path: "/sandboxes/v1/sandboxes" }],
   briq: [{ method: "GET", host: "api.briq.cloud", path: "/v1/briqs" }],
   instabox: [{ method: "GET", host: "api.instabox.sh", path: "/v1/machines" }],
@@ -21,7 +21,7 @@ export const ALLOWLIST: Readonly<Record<ProviderId, readonly Rule[]>> = Object.f
 
 export const ALLOWED_HOSTS: readonly string[] = [...new Set(Object.values(ALLOWLIST).flatMap((rules) => rules.map((r) => r.host)))].sort();
 
-const HEADERS = new Set(["authorization", "x-api-key", "content-type", "accept", "x-project-id", "x-depot-org", "orble-project"]);
+const HEADERS = new Set(["authorization", "x-api-key", "content-type", "accept", "x-project-id", "x-depot-org", "orble-project", "x-boat-org"]);
 const QUERY = /^[A-Za-z0-9_=&.%:+,-]*$/;
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 export const MAX_INFLIGHT_BYTES = 96 * 1024 * 1024;

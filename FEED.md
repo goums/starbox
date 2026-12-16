@@ -79,7 +79,7 @@ All provider calls go through one fetch wrapper holding a hard-coded allowlist o
 
 | Provider | Method | Host | Path |
 |---|---|---|---|
-| boat | GET | `boat.dev` | `/api/box/v1/sandboxes` |
+| boat | GET | `boat.dev` | `/api/v1/sandboxes` (documented REST API; scoped keys need the `sandbox.read` action), then `/api/box/v1/sandboxes` as a fallback when the first answers 401/403/404 |
 | munito | GET | `api.munito.ai` | `/sandboxes/v1/sandboxes` |
 | briq | GET | `api.briq.cloud` | `/v1/briqs` |
 | instabox | GET | `api.instabox.sh` | `/v1/machines` |
@@ -111,7 +111,7 @@ BRIQ_API_KEY=... MUNITO_API_KEY=... npx github:goums/starbox feed          # htt
 | `FEED_ZONE_MAP` | empty | see section 3 |
 | `FEED_MAX_UNITS` | `20000` | hard cap (stopped units are dropped first) |
 
-**Keys.** One variable per provider (`BOAT_API_KEY`, `MUNITO_API_KEY`, `BRIQ_API_KEY`, `INSTABOX_API_KEY`, `LUXOR_API_KEY` + `LUXOR_WORKSPACE_ID`, `AGENTS37_API_KEY`, `RUNCLOUD_API_KEY`, `LIZARD_API_KEY` (+ `LIZARD_PROJECT_ID`), `CELESTO_API_KEY`, `SUPERSERVE_API_KEY`, `ORBLE_API_KEY` (+ `ORBLE_PROJECT`), `DEPOT_API_KEY` or `DEPOT_TOKEN` (+ `DEPOT_ORG_ID`), `STYNE_API_KEY`). **Several key sets for one provider** (for example a prod and a staging account): add the same variable with a `__LABEL` suffix, `MUNITO_API_KEY` + `MUNITO_API_KEY__PROD`, with its extras suffixed the same way (`LUXOR_WORKSPACE_ID__PROD`); labels are `A-Z a-z 0-9`, up to 16 characters, and are never published. Alternatively one JSON variable `FEED_KEYS='{"munito":["k1",{"key":"k2"}],"lizard":[{"key":"k3","projectId":"p"}]}'`. Sandboxes returned by several key sets are de-duplicated by the provider's real id before anonymisation.
+**Keys.** One variable per provider (`BOAT_API_KEY` (+ optional `BOAT_ORG`, sent as `X-Boat-Org`), `MUNITO_API_KEY`, `BRIQ_API_KEY`, `INSTABOX_API_KEY`, `LUXOR_API_KEY` + `LUXOR_WORKSPACE_ID`, `AGENTS37_API_KEY`, `RUNCLOUD_API_KEY`, `LIZARD_API_KEY` (+ `LIZARD_PROJECT_ID`), `CELESTO_API_KEY`, `SUPERSERVE_API_KEY`, `ORBLE_API_KEY` (+ `ORBLE_PROJECT`), `DEPOT_API_KEY` or `DEPOT_TOKEN` (+ `DEPOT_ORG_ID`), `STYNE_API_KEY`). **Several key sets for one provider** (for example a prod and a staging account): add the same variable with a `__LABEL` suffix, `MUNITO_API_KEY` + `MUNITO_API_KEY__PROD`, with its extras suffixed the same way (`LUXOR_WORKSPACE_ID__PROD`); labels are `A-Z a-z 0-9`, up to 16 characters, and are never published. Alternatively one JSON variable `FEED_KEYS='{"munito":["k1",{"key":"k2"}],"lizard":[{"key":"k3","projectId":"p"}]}'`. Sandboxes returned by several key sets are de-duplicated by the provider's real id before anonymisation.
 
 **Library:** `import { createFeedProducer } from "starbox/feed"; const p = createFeedProducer({ munito: ["k1", "k2"] }, { intervalSeconds: 30 }); await p.start(); http.createServer(p.nodeHandler).listen(8787)` (`p.fetchHandler` is the Fetch-API form).
 

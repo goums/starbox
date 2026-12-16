@@ -6,7 +6,7 @@ Probed 2026-12-15 from a cloud machine with `curl`, sending `Origin: https://gou
 
 | Provider | Service | Auth | List endpoint | Browser CORS from github.io | Confidence |
 |---|---|---|---|---|---|
-| boat | boat.dev (KVM VMs) | **Browser sign-in** (OAuth2 code+PKCE, S256) or API key | `GET https://boat.dev/api/box/v1/sandboxes` | **Blocked**: ACAO only `http://localhost:1420` | medium |
+| boat | boat.dev (KVM VMs) | **Browser sign-in** (OAuth2 code+PKCE, S256) or API key | `GET https://boat.dev/api/v1/sandboxes` (documented; fallback `/api/box/v1/sandboxes`) | **Blocked**: ACAO only `http://localhost:1420` | medium |
 | munito | munito.ai (microVMs, CI runners) | API key | `GET https://api.munito.ai/sandboxes/v1/sandboxes` | **Blocked**: `Disallowed CORS origin` allowlist | high (docs) / route returned 404 live |
 | briq | briq.cloud (microVMs) | API key | `GET https://api.briq.cloud/v1/briqs` | **OK**: `ACAO: *`, allows `authorization,content-type` | high (sizing fields medium) |
 | instabox | instabox.sh (Firecracker VMs; not InstaVM) | API key | `GET https://api.instabox.sh/v1/machines` | **Blocked**: no ACAO | medium |
@@ -69,4 +69,4 @@ No other provider offers browser redirect sign-in: all use API keys. Browser sig
 - Probes are unauthenticated and from one machine on one day; CORS config can change, and some servers vary ACAO on `Origin` (briq `*`; lizard echoes our origin). Re-check before relying on it.
 - Munito's documented list route returned 404 to an unauthenticated GET (docs say 401), so the route may differ at runtime.
 - Orble, instabox, superserve, run.cloud and briq adapters are written from docs/SDK source with partial response schemas and have never run against a real account (no keys). Treat field mappings as best effort.
-- Boat's legacy `https://boat.dev/api/v1/sandboxes` is deprecated (sunset Oct 31 2026); the adapter uses `/api/box/v1/`.
+- Boat (docs.boat.dev, Dec 2026): the documented REST API is `https://boat.dev/api/v1` (OpenAPI `boat-v1.yaml`); a scoped key (`ci`, `read-only`, `full-sandbox` presets) is checked per action and per route, `GET /sandboxes` needs `sandbox.read`, and scoped keys get `403 api_key_action_forbidden` on unknown routes. The adapter tries `/api/v1/sandboxes` first and falls back to the older `/api/box/v1/sandboxes`.

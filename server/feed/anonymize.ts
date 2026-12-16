@@ -10,7 +10,7 @@ export function opaqueId(salt: Buffer, provider: ProviderId, realId: string): st
 const KIND_BY_SOURCE: Record<string, Kind> = {
   "label:project": "project", "metadata.project": "project", "metadata:project": "project", "tags.project": "project", project: "project", projectId: "project",
   "metadata.repo": "repo", "metadata:repo": "repo", "tags.repo": "repo", repo: "repo",
-  "metadata.ci_router_env": "env", "metadata.ci_router_run": "run",
+  "metadata.ci_router_env": "env", environment: "env", "metadata.ci_router_run": "run",
   stack: "stack", template: "template", fleet_group: "fleet", workspace: "workspace", organization: "org", "name-prefix": "prefix",
 };
 

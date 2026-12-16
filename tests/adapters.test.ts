@@ -20,7 +20,7 @@ type Case = { id: ProviderId; pages: unknown[]; extra?: Record<string, string>; 
 
 const sb = { created: "2026-12-14T10:00:00Z" };
 const cases: Case[] = [
-  { id: "boat", url: /^https:\/\/boat\.dev\/api\/box\/v1\/sandboxes\?limit=100/, auth: ["authorization", "Bearer KEY"], count: 2,
+  { id: "boat", url: /^https:\/\/boat\.dev\/api\/v1\/sandboxes\?limit=100/, auth: ["authorization", "Bearer KEY"], count: 2,
     pages: [{ sandboxes: [{ id: "sbx_1", name: "api-build", state: "running", vcpu: 4, memoryGB: 8, labels: { project: "api", team: "core" }, orgId: "org1" }], pageInfo: { hasMore: true, nextCursor: "c2" } },
             { sandboxes: [{ id: "sbx_2", name: "idle", state: "archived", vcpu: 2, memoryGB: 4 }], pageInfo: { hasMore: false } }],
     expect: { id: "boat:sbx_1", name: "api-build", state: "running", vcpu: 4, memGb: 8, project: "api", projectSource: "label:project" },
@@ -132,8 +132,17 @@ test("zero or missing sizes are never reported as 0 (scene falls back to a defau
 });
 
 test("boat: 403 says the key may be CI-scoped", async () => {
-  stub([{ status: 403, body: { error: "forbidden" } }]);
+  stub([{ status: 403, body: { error: "forbidden" } }, { status: 403, body: { error: "forbidden" } }]);
   await assert.rejects(ADAPTERS.boat.list({ token: "KEY" }), (e: ProviderError) => e.status === 403 && /not allowed to list sandboxes \(CI-scoped key\?\)/.test(e.message));
+});
+
+test("boat: falls back to the legacy route on 403, sends X-Boat-Org, maps stoppedAt and environment", async () => {
+  const calls = stub([{ status: 403, body: { error: "api_key_action_forbidden" } }, { body: { sandboxes: [{ id: "bx_a", name: "ci", state: "archived", type: "default", vcpu: 4, memoryGB: 8, stoppedAt: "2026-12-16T10:00:00Z", environment: "base", createdAt: "2026-12-16T09:00:00Z" }, { id: "bx_b", state: "provisioning" }], pageInfo: { hasMore: false } } }]);
+  const units = await ADAPTERS.boat.list({ token: "KEY", extra: { org: "team_1" } });
+  assert.match(calls[0].url, /^https:\/\/boat\.dev\/api\/v1\/sandboxes/); assert.match(calls[1].url, /^https:\/\/boat\.dev\/api\/box\/v1\/sandboxes/);
+  assert.equal(JSON.stringify(calls[0].headers).includes("team_1"), true);
+  assert.equal(units[0].state, "stopped"); assert.equal(units[0].stoppedAt, "2026-12-16T10:00:00Z"); assert.equal(units[0].project, "base"); assert.equal(units[0].projectSource, "environment");
+  assert.equal(units[1].state, "deploying");
 });
 
 test("projectSource is set if and only if a project was found, for every provider fixture", async () => {

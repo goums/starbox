@@ -59,6 +59,10 @@ const refused = (input: unknown, init?: unknown) => assert.throws(() => checkReq
 test("guard accepts exactly the allowlisted list calls", () => {
   assert.equal(checkRequest("https://api.munito.ai/sandboxes/v1/sandboxes?limit=100&status=running", hdr(K.munito), tokens).provider, "munito");
   assert.equal(checkRequest(new URL("https://boat.dev/api/box/v1/sandboxes"), hdr(K.boat), tokens).provider, "boat");
+  assert.equal(checkRequest("https://boat.dev/api/v1/sandboxes?limit=100&cursor=abc", { headers: { Authorization: `Bearer ${K.boat}`, "X-Boat-Org": "team_1" } }, tokens).provider, "boat");
+  refused("https://boat.dev/api/v1/sandboxes/bx_23456789/stop", hdr(K.boat));
+  refused("https://boat.dev/api/v1/api-keys", hdr(K.boat));
+  refused("https://boat.dev/api/v1/sandboxes", { method: "POST", ...hdr(K.boat), body: "{}" });
   const lux = checkRequest("https://api.luxor.ai/tenki.sandbox.v1.SandboxService/ListWorkspaceSandboxes", { method: "POST", headers: { Authorization: "Bearer CANARY-luxor-1234567890", "Content-Type": "application/json" }, body: JSON.stringify({ pageSize: 100, pageToken: "", workspaceId: "w1" }) }, tokens);
   assert.equal(lux.provider, "luxor");
 });
@@ -106,7 +110,7 @@ test("guard refuses every other method, host, path, header, query and body", () 
 
 test("every allowlist entry is a list call and the host list matches the table in FEED.md", () => {
   for (const [provider, rules] of Object.entries(ALLOWLIST)) {
-    assert.ok(rules.length === 1, provider);
+    assert.ok(rules.length === (provider === "boat" ? 2 : 1), provider);
     for (const r of rules) { assert.ok(/(sandboxes|briqs|machines|instances|computers|boxes|vms|ListSandboxes|ListWorkspaceSandboxes)$/.test(r.path), r.path); assert.ok(r.method === "GET" || r.bodyKeys); }
   }
   assert.equal(ALLOWED_HOSTS.length, 13);
