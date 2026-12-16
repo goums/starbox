@@ -12,7 +12,7 @@ globalThis.fetch = (async (input: any) => {
   const url = String(input);
   if (url.includes("api.munito.ai")) {
     const status = new URL(url).searchParams.get("status");
-    const mk = (id: string, st: string, at: number) => ({ id, status: st, vcpus: 2, memory_mib: 4096, created_at: at });
+    const mk = (id: string, st: string, at: number) => ({ id, status: st, vcpus: 2, memory_mib: 4096, created_at: at, ...(st === "stopped" ? { ended_at: 1765800000 } : {}) });
     const all = [mk("m1", "running", 1765800000), mk("m2", "stopped", 1765700000), mk("m3", "stopped", 1765600000), mk("m4", "paused", 1765500000)];
     return new Response(JSON.stringify({ data: status ? all.filter((x) => x.status === status) : all, has_more: false }), { status: 200 });
   }
@@ -79,6 +79,9 @@ test("stopped units are hidden by default but counted; stopped=1 reveals them (c
   const shown = JSON.parse((await get("/api/fleet?stopped=1")).body);
   assert.equal(shown.units.filter((u: any) => u.state === "stopped").length, 2);
   assert.equal(shown.providers.find((p: any) => p.id === "munito").stoppedShown, 2);
+  const recent = JSON.parse((await get("/api/fleet?recent=30")).body);
+  assert.equal(recent.providers.find((p: any) => p.id === "munito").recentStopped, 0);
+  assert.equal(recent.units.filter((u: any) => u.state === "stopped").length, 0, "fixture timestamps are outside recent window");
 });
 
 test("a provider without a server-side filter is listed once per cycle and stopped units are split out", async () => {

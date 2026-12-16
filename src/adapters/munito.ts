@@ -60,6 +60,7 @@ export const munitoAdapter: ProviderAdapter = {
         diskGb: num(s.disk_gib),
         region: typeof s.region === "string" ? s.region : undefined,
         createdAt: toIso(s.created_at),
+        ...(state(s.status) === "stopped" && { stoppedAt: toIso(s.ended_at ?? s.stopped_at) }),
         project: project?.[0], projectSource: project?.[1],
         metadata: { ...strings(meta), ...(typeof s.template === "string" ? { template: s.template } : {}), ...(typeof s.size === "string" ? { size: s.size } : {}) },
       };

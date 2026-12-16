@@ -71,11 +71,11 @@ npm i github:goums/simbox#<commit-sha>      # no npm publish; builds on install 
 | `createNodeHandler(keys, opts?)` | `(req, res, next?)` handler for Express/Connect/plain `http`; calls `next()` for other paths |
 | `createFleetHandler(keys, opts?)` | Fetch-API handler `(Request) => Promise<Response>` for Hono, Bun, Deno, Next route handlers |
 | `getFleet(keys, { includeStopped? })` | framework-agnostic one-shot: lists every configured provider once and returns the snapshot |
-| `createFleetService(keys, opts?)` | polling service with `snapshot(stopped?)`, `refresh(full?)`, `close()` |
+| `createFleetService(keys, opts?)` | polling service with `snapshot(stopped?, { recentMinutes? }?)`, `refresh(full?)`, `close()` |
 | `indexHtml({ basePath?, apiUrl?, mode? })` / `injectConfig(html, cfg)` | the built `index.html` with `window.SIMBOX_CONFIG` (and an optional `<base>`) injected |
 | `frontendDir` | absolute path of the built frontend (`index.html` + `assets/`) for your static middleware |
 
-`keys` is an object by provider id (`{ boat: "…", lizard: { key: "…", projectId: "…" }, depot: { key: "…", orgId: "…" } }`), and/or the `.env` variable names (`BOAT_API_KEY`, `LIZARD_PROJECT_ID`, …). The handlers serve `GET …/fleet[?stopped=1]` and `POST …/refresh[?full=1]`, match on the last path segment (so any mount prefix works), cache the snapshot and poll in the background (`pollSeconds`, default 15) after the first request. Call `.close()` on shutdown.
+`Unit.stoppedAt?: string` is an ISO timestamp when the provider reports when a unit stopped, ended, or was destroyed. `snapshot(stopped?, { recentMinutes? })` adds stopped units within that age window regardless of `stopped`; the recent subset is newest first and capped at 200 total. Handlers accept `GET …/fleet?recent=<minutes>` for values greater than 0 through 1440, optionally combined with `stopped=1`. Observed transitions are timestamped at poll time when no provider timestamp is available. `keys` is an object by provider id (`{ boat: "…", lizard: { key: "…", projectId: "…" }, depot: { key: "…", orgId: "…" } }`), and/or the `.env` variable names (`BOAT_API_KEY`, `LIZARD_PROJECT_ID`, …). The handlers serve `GET …/fleet[?stopped=1]` and `POST …/refresh[?full=1]`, match on the last path segment (so any mount prefix works), cache the snapshot and poll in the background (`pollSeconds`, default 15) after the first request. Call `.close()` on shutdown.
 
 ```js
 // Express

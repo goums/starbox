@@ -20,6 +20,8 @@ export interface Unit {
   region?: string;
   /** ISO timestamp */
   createdAt?: string;
+  /** ISO timestamp of when the unit stopped, ended, or was destroyed. */
+  stoppedAt?: string;
   /** Current command, only when the provider exposes it */
   command?: string;
   /** Project key used to group units into bases; undefined => "Unassigned" camp */

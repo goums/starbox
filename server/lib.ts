@@ -62,7 +62,7 @@ export function keysToEnv(keys: FleetKeys): Record<string, string> {
 export interface FleetService {
   fleet: ServerFleet;
   /** Latest cached snapshot; `stopped` adds the capped list of stopped sandboxes. */
-  snapshot(stopped?: boolean): FleetSnapshot;
+  snapshot(stopped?: boolean, opts?: { recentMinutes?: number }): FleetSnapshot;
   /** Re-list now (full = also refresh stopped sandboxes). */
   refresh(full?: boolean): Promise<void>;
   close(): void;
@@ -71,7 +71,7 @@ export interface FleetService {
 /** A polling fleet service: keeps a cached snapshot fresh while in use. Call close() on shutdown. */
 export function createFleetService(keys: FleetKeys, options: FleetOptions = {}): FleetService {
   const fleet = new ServerFleet(keysToEnv(keys), Math.max(5, options.pollSeconds ?? 15), options.version ?? "embedded", Math.max(30, options.fullPollSeconds ?? 300));
-  return { fleet, snapshot: (stopped = false) => fleet.snapshot(stopped), refresh: (full = false) => fleet.refresh(full), close: () => fleet.stop() };
+  return { fleet, snapshot: (stopped = false, opts) => fleet.snapshot(stopped, opts), refresh: (full = false) => fleet.refresh(full), close: () => fleet.stop() };
 }
 
 /** Framework-agnostic one-shot: list every configured provider once and return the snapshot. No background timers. */
@@ -88,10 +88,11 @@ function createCore(keys: FleetKeys, options: FleetOptions) {
   const service = createFleetService(keys, options);
   let started: Promise<void> | undefined;
   const ensure = () => (started ??= service.refresh(true).then(() => service.fleet.start(false), () => service.fleet.start(false)));
-  async function handle(method: string, pathname: string, stopped: boolean, full: boolean): Promise<{ status: number; body: string } | null> {
+  async function handle(method: string, pathname: string, stopped: boolean, full: boolean, recent?: number): Promise<{ status: number; body: string } | null> {
     const last = pathname.replace(/\/+$/, "").split("/").pop();
-    if (last === "fleet" && (method === "GET" || method === "HEAD")) { await ensure(); return json(200, service.snapshot(stopped)); }
-    if (last === "refresh" && method === "POST") { await ensure(); await service.refresh(full); return json(200, service.snapshot(stopped)); }
+    const opts = recent !== undefined && recent > 0 && recent <= 1440 ? { recentMinutes: recent } : undefined;
+    if (last === "fleet" && (method === "GET" || method === "HEAD")) { await ensure(); return json(200, service.snapshot(stopped, opts)); }
+    if (last === "refresh" && method === "POST") { await ensure(); await service.refresh(full); return json(200, service.snapshot(stopped, opts)); }
     return null;
   }
   return { service, handle };
@@ -109,7 +110,8 @@ export function createFleetHandler(keys: FleetKeys, options: FleetOptions = {}):
   const fn = (async (request: Request) => {
     const url = new URL(request.url);
     try {
-      const out = await handle(request.method, url.pathname, url.searchParams.get("stopped") === "1", url.searchParams.get("full") === "1");
+      const rawRecent = Number(url.searchParams.get("recent"));
+      const out = await handle(request.method, url.pathname, url.searchParams.get("stopped") === "1", url.searchParams.get("full") === "1", Number.isFinite(rawRecent) ? rawRecent : undefined);
       if (!out) return new Response("Not found", { status: 404 });
       return new Response(request.method === "HEAD" ? null : out.body, { status: out.status, headers: JSON_HEADERS });
     } catch { return new Response("Fleet error", { status: 500 }); }
@@ -123,7 +125,8 @@ export function createNodeHandler(keys: FleetKeys, options: FleetOptions = {}): 
   const { service, handle } = createCore(keys, options);
   const fn = ((req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    handle(req.method ?? "GET", url.pathname, url.searchParams.get("stopped") === "1", url.searchParams.get("full") === "1").then((out) => {
+    const rawRecent = Number(url.searchParams.get("recent"));
+    handle(req.method ?? "GET", url.pathname, url.searchParams.get("stopped") === "1", url.searchParams.get("full") === "1", Number.isFinite(rawRecent) ? rawRecent : undefined).then((out) => {
       if (!out) { if (next) return next(); res.writeHead(404, { "content-type": "text/plain" }); return void res.end("Not found"); }
       res.writeHead(out.status, JSON_HEADERS); res.end(req.method === "HEAD" ? undefined : out.body);
     }, (err) => { if (next) return next(err); res.writeHead(500); res.end("Fleet error"); });

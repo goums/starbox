@@ -31,8 +31,10 @@ export function createApp(opts: AppOptions) {
     const origin = req.headers.origin;
     if (origin && origin.toLowerCase() !== `http://${host}` && !(extraHosts.size && origin.toLowerCase() === `https://${host}`)) return send(403, "Forbidden origin");
     const url = new URL(req.url ?? "/", `http://${host}`);
-    if (url.pathname === "/api/fleet" && req.method === "GET") return send(200, JSON.stringify(fleet.snapshot(url.searchParams.get("stopped") === "1")), "application/json");
-    if (url.pathname === "/api/refresh" && req.method === "POST") { await fleet.refresh(url.searchParams.get("full") === "1"); return send(200, JSON.stringify(fleet.snapshot(url.searchParams.get("stopped") === "1")), "application/json"); }
+    const recentValue = Number(url.searchParams.get("recent"));
+    const recent = Number.isFinite(recentValue) && recentValue > 0 && recentValue <= 1440 ? { recentMinutes: recentValue } : undefined;
+    if (url.pathname === "/api/fleet" && req.method === "GET") return send(200, JSON.stringify(fleet.snapshot(url.searchParams.get("stopped") === "1", recent)), "application/json");
+    if (url.pathname === "/api/refresh" && req.method === "POST") { await fleet.refresh(url.searchParams.get("full") === "1"); return send(200, JSON.stringify(fleet.snapshot(url.searchParams.get("stopped") === "1", recent)), "application/json"); }
     if (url.pathname.startsWith("/api/")) return send(404, "Not found");
     if (req.method !== "GET" && req.method !== "HEAD") return send(405, "Method not allowed");
     if (!staticDir) return send(404, "No frontend build found");

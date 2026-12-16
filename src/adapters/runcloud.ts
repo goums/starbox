@@ -52,6 +52,7 @@ export const runcloudAdapter: ProviderAdapter = {
               diskGb: diskMb === undefined ? undefined : diskMb / 1024,
               region: typeof row.region === "string" ? row.region : undefined,
               createdAt: toIso(pick(row, "created_at", "createdAt")),
+              ...(normalizeState(raw) === "stopped" && { stoppedAt: toIso(destroyed ?? pick(row, "state_changed_at", "stateChangedAt")) }),
               project: projectKey?.[1], projectSource: projectKey?.[0],
               metadata: { ...tags, ...(typeof row.image === "string" ? { image: row.image } : {}), ...(typeof pick(row, "size_class", "sizeClass") === "string" ? { size_class: String(pick(row, "size_class", "sizeClass")) } : {}), ...(fleet ? { fleet_group: fleet } : {}) },
             });

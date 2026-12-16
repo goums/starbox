@@ -13,6 +13,7 @@ export interface ServerProviderStatus {
   stopped: number; stoppedKnown: boolean;
   /** Stopped units included in the snapshot when it was requested with stopped=1 */
   stoppedShown: number;
+  recentStopped: number;
   at?: number;
 }
 export interface FleetSnapshot { simbox: 1; version: string; at: number; pollSeconds: number; stoppedIncluded: boolean; stoppedCap: number; providers: ServerProviderStatus[]; units: Unit[] }
@@ -23,12 +24,16 @@ export const STOPPED_CAP_PER_PROVIDER = 150;
 export const SCENE_CAP = 800;
 
 const isStopped = (u: Unit) => u.state === "stopped";
-const byNewest = (a: Unit, b: Unit) => (Date.parse(b.createdAt ?? "") || 0) - (Date.parse(a.createdAt ?? "") || 0);
+const stoppedTime = (u: Unit) => Date.parse(u.stoppedAt ?? "") || Date.parse(u.createdAt ?? "") || 0;
+const byNewest = (a: Unit, b: Unit) => stoppedTime(b) - stoppedTime(a);
+const OBSERVED_TTL_MS = 6 * 60 * 60 * 1000;
+const RECENT_CAP = 200;
 
 export class ServerFleet {
   private statuses = new Map<ProviderId, ServerProviderStatus>();
   private active = new Map<ProviderId, Unit[]>();
   private stoppedUnits = new Map<ProviderId, Unit[]>();
+  private observedStops = new Map<ProviderId, Map<string, Unit>>();
   private lastFull = new Map<ProviderId, number>();
   private inflight?: Promise<void>;
   private timer?: NodeJS.Timeout;
@@ -36,7 +41,7 @@ export class ServerFleet {
   constructor(private env: Record<string, string | undefined>, private pollSeconds = 15, private version = "0", private fullPollSeconds = 300) {
     for (const id of PROVIDER_ORDER) {
       const configured = !!credsFromEnv(id, env);
-      this.statuses.set(id, { id, configured, state: configured ? "loading" : "not-configured", count: 0, stopped: 0, stoppedKnown: false, stoppedShown: 0 });
+      this.statuses.set(id, { id, configured, state: configured ? "loading" : "not-configured", count: 0, stopped: 0, stoppedKnown: false, stoppedShown: 0, recentStopped: 0 });
     }
   }
 
@@ -57,7 +62,9 @@ export class ServerFleet {
   }
 
   private setStopped(id: ProviderId, stopped: Unit[]) {
-    this.stoppedUnits.set(id, stopped.sort(byNewest).slice(0, STOPPED_CAP_PER_PROVIDER));
+    this.stoppedUnits.set(id, stopped.sort(byNewest));
+    const observed = this.observedStops.get(id);
+    for (const unit of stopped) observed?.delete(unit.id);
     const st = this.statuses.get(id)!;
     st.stopped = stopped.length; st.stoppedKnown = true;
   }
@@ -69,7 +76,20 @@ export class ServerFleet {
     const needFull = !adapter.activeFilter || forceFull || Date.now() - (this.lastFull.get(id) ?? 0) >= this.fullPollSeconds * 1000;
     if (adapter.activeFilter) {
       const list = await adapter.list(creds, signal(), { activeOnly: true });
-      this.active.set(id, list.filter((u) => !isStopped(u)));
+      const next = list.filter((u) => !isStopped(u));
+      const now = Date.now();
+      const previous = this.active.get(id) ?? [];
+      const observed = this.observedStops.get(id) ?? new Map<string, Unit>();
+      const real = this.stoppedUnits.get(id) ?? [];
+      const realIds = new Set(real.map((u) => u.id));
+      for (const unit of previous) if (!next.some((u) => u.id === unit.id) && !realIds.has(unit.id)) {
+        observed.set(unit.id, { ...unit, state: "stopped", rawState: "stopped", stoppedAt: new Date(now).toISOString() });
+      }
+      for (const unit of next) observed.delete(unit.id);
+      for (const unit of real) observed.delete(unit.id);
+      for (const [key, unit] of observed) if (now - (Date.parse(unit.stoppedAt ?? "") || now) > OBSERVED_TTL_MS) observed.delete(key);
+      this.observedStops.set(id, observed);
+      this.active.set(id, next);
       this.markOk(id);
       if (needFull) {
         try { this.setStopped(id, (await adapter.list(creds, signal())).filter(isStopped)); this.lastFull.set(id, Date.now()); } catch { /* keep the previous stopped info */ }
@@ -102,13 +122,29 @@ export class ServerFleet {
     }));
   }
 
-  snapshot(includeStopped = false): FleetSnapshot {
+  snapshot(includeStopped = false, opts?: { recentMinutes?: number }): FleetSnapshot {
     let units: Unit[] = PROVIDER_ORDER.flatMap((id) => this.active.get(id) ?? []);
-    const providers = PROVIDER_ORDER.map((id) => ({ ...this.statuses.get(id)!, stoppedShown: 0 }));
+    const providers = PROVIDER_ORDER.map((id) => ({ ...this.statuses.get(id)!, stoppedShown: 0, recentStopped: 0 }));
+    const now = Date.now();
+    const stoppedByProvider = new Map<ProviderId, Unit[]>();
+    for (const id of PROVIDER_ORDER) {
+      const combined = new Map<string, Unit>();
+      for (const u of this.stoppedUnits.get(id) ?? []) combined.set(u.id, u);
+      for (const u of this.observedStops.get(id)?.values() ?? []) if (!combined.has(u.id)) combined.set(u.id, u);
+      stoppedByProvider.set(id, [...combined.values()].sort(byNewest));
+    }
+    if (opts?.recentMinutes !== undefined) {
+      const cutoff = now - opts.recentMinutes * 60_000;
+      const eligible = PROVIDER_ORDER.flatMap((id) => stoppedByProvider.get(id) ?? [])
+        .filter((u) => stoppedTime(u) >= cutoff && stoppedTime(u) <= now)
+        .sort(byNewest).slice(0, RECENT_CAP);
+      for (const u of eligible) providers.find((p) => p.id === u.provider)!.recentStopped++;
+      units = units.concat(eligible.filter((u) => !units.some((active) => active.id === u.id)).slice(0, Math.max(0, SCENE_CAP - units.length)));
+    }
     if (includeStopped) {
       let room = Math.max(0, SCENE_CAP - units.length);
       for (const p of providers) {
-        const take = (this.stoppedUnits.get(p.id) ?? []).slice(0, Math.min(STOPPED_CAP_PER_PROVIDER, room));
+        const take = (stoppedByProvider.get(p.id) ?? []).slice(0, Math.min(STOPPED_CAP_PER_PROVIDER, room));
         room -= take.length; p.stoppedShown = take.length; units = units.concat(take);
       }
     }
