@@ -3,9 +3,10 @@ import {
 } from "three";
 import { type Layout, random, tau } from "./layout";
 import { stations } from "./station";
+import type { Insignia } from "./insignia";
 
-export function createSpace(map: Layout) {
-  const group = new Group(), ports = stations(map);
+export function createSpace(map: Layout, marks: Insignia) {
+  const group = new Group(), ports = stations(map, marks);
   let start = map.bases, targets = map.bases, progress = 1;
   const rng = random(2271);
   const pose = new Object3D();

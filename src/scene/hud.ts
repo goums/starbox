@@ -1,6 +1,7 @@
-import { FACTION_EVENT, TOWN_NAMES } from "../factions";
+import { FACTION_EVENT, settlementLabel } from "../factions";
 import { logoSvg } from "../logo";
 import { brands } from "./brand";
+import type { Insignia } from "./insignia";
 import { type PerspectiveCamera, Vector3 } from "three";
 import type { Unit, UnitState } from "../types";
 import { type Base, type Layout, type Point, clamp, colors, corner, outline, tau } from "./layout";
@@ -27,7 +28,7 @@ const css = `
   width:10px; height:6px; clip-path:polygon(0 0,100% 0,50% 100%); background:#83dfffad; }
 .rts-base b { color:var(--flag); font:600 13px/17px ui-monospace,monospace; border-left:1px solid #70cdf04f; padding-left:6px; }
 .rts-base b span { font-size:11px; color:#adc3d8; }
-.rts-base small { display:block; font:500 9px/1.25 ui-monospace,monospace; letter-spacing:.1em; text-transform:uppercase; color:#99b7d2; }
+.rts-base small { display:block; font:500 10px/1.3 ui-monospace,monospace; color:#aac3d9; }
 .rts-bubble { gap:5px; padding:4px 9px 4px 5px; background:#071528e8; border:1px solid #77d7ff80; border-radius:5px;
   box-shadow:0 2px 7px #0511279a; font:500 12px/1.2 ui-monospace,monospace; }
 .rts-bubble b { display:grid; place-items:center; min-width:16px; height:16px; font:800 12px/1 sans-serif; color:var(--state); }
@@ -50,9 +51,9 @@ const css = `
   border:1px solid #68d6faab; z-index:4; }
 @media(max-width:600px) {
   .rts-hud .rts-minimap { width:145px; height:87px; bottom:13px; left:13px }
-  .rts-base { gap:3px; padding:3px; font:600 10px/1.2 system-ui,sans-serif; border-left-width:2px; }
+  .rts-base { gap:3px; padding:3px 3px 14px; font:600 10px/1.2 system-ui,sans-serif; border-left-width:2px; }
   .rts-base .logo { width:12px; height:12px; }
-  .rts-base small { display:none; }
+  .rts-base small { position:absolute; left:0; bottom:2px; width:100%; text-align:center; font:500 8.5px/1.2 system-ui,sans-serif; }
   .rts-base b { font-size:10px; line-height:12px; padding:0; border:0; }
   .rts-base b span { font-size:9px; }
 }
@@ -70,7 +71,7 @@ const temp = new Vector3();
 function shorten(text: string, n: number) {
   return text.length > n ? text.slice(0, n - 1) + "…" : text;
 }
-export function createHud(container: HTMLElement, camera: PerspectiveCamera, move: (p: Point) => void) {
+export function createHud(container: HTMLElement, camera: PerspectiveCamera, move: (p: Point) => void, marks: Insignia) {
   const overlay = document.createElement("div");
   overlay.className = "rts-hud";
   const style = document.createElement("style");
@@ -142,11 +143,15 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
   const mx = (v: number) => v * scale + mw / 2;
   const mz = (v: number) => v * scale + mh / 2;
   let previousSweep = -1;
-  function minimap(markers: Iterable<Marker>, point: (x: number, y: number) => Point, t: number, selected: string | null) {
+  function minimap(bases: Base[], markers: Iterable<Marker>, point: (x: number, y: number) => Point, t: number, selected: string | null) {
     if (t - previousSweep < .04) return;
     previousSweep = t;
     ctx.drawImage(chart, 0, 0);
     ctx.save(); ctx.translate(mw / 2, mh / 2); ctx.rotate(t * .45); ctx.drawImage(trail, -360, -360); ctx.restore();
+    for (let i = 0; i < bases.length; i++) {
+      const b = bases[i];
+      marks.draw(ctx, i, mx(b.x), mz(b.z), clamp(b.radius * scale, 12, 24));
+    }
     for (const m of markers) {
       if (!m.visible) continue;
       const stopped = m.unit.state === "stopped";
@@ -210,10 +215,6 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         g.closePath(); g.fillStyle = "#111e2f"; g.fill();
         g.fillStyle = b.color + (filtered ? "13" : "35"); g.fill();
         g.strokeStyle = b.color + (filtered ? "55" : "bc"); g.lineWidth = 1.9; g.stroke();
-        g.save(); g.translate(mx(b.x), mz(b.z)); g.rotate(Math.PI / 4);
-        const r = 3.2 + b.tier * .93;
-        g.fillStyle = b.color; g.fillRect(-r, -r, 2 * r, 2 * r);
-        g.strokeStyle = "#dbf8ff"; g.strokeRect(-r, -r, 2 * r, 2 * r); g.restore();
         let el = labels.get(b.key);
         if (!el) {
           el = document.createElement("button");
@@ -224,7 +225,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
           el.onclick = () => window.dispatchEvent(new CustomEvent(FACTION_EVENT, { detail: { key } }));
           labels.set(key, el); overlay.append(el);
         }
-        const name = TOWN_NAMES[b.tier];
+        const name = settlementLabel(b.provider, b.tier);
         el.dataset.idle = String(!b.running || !!filtered);
         el.querySelector("small")!.textContent = name;
         el.lastElementChild!.innerHTML = b.running + "<span>/" + b.members.length + "</span>";
@@ -244,7 +245,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         if (!el) continue;
         const p = project(b, 0);
         const pixels = height * camera.projectionMatrix.elements[5] / (2 * camera.position.distanceTo(temp.set(b.x, 0, b.z)));
-        const r = widths.get(b.key)! * .5 * size, h = mobile ? 23 : Math.ceil(39 * size);
+        const r = widths.get(b.key)! * .5 * size, h = mobile ? 32 : Math.ceil(39 * size);
         let x = clamp(p.x, r + 3, width - r - 3);
         let y = Math.max(h, p.y - b.radius * pixels * .8 - (mobile ? 2 : 5));
         const hide = p.behind || p.x < 0 || p.x > width || p.y < 0 || y > height + 35 || pixels > 58;
@@ -311,7 +312,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
       }
       for (const [id, el] of bubbles) if (!used.has(id)) el.style.opacity = "0";
       for (let i = activeBars; i < bars.length; i++) bars[i].style.opacity = "0";
-      minimap(markers.values(), point, t, selected);
+      minimap(bases, markers.values(), point, t, selected);
     },
     dispose() { mini.remove(); overlay.remove(); },
   };

@@ -14,6 +14,12 @@ const white = new Color(), drive = new Color("#68eeff"), hazard = new Color("#ff
 const patrolPoint = { x: 0, z: 0, angle: 0 };
 const slag = new Color("#332b2c"), ash = new Color("#545262"), char = new Color("#080405");
 
+export interface Flight {
+  x: number; y: number; z: number;
+  mix: number; returning: boolean; pilot: boolean;
+  roll: number; bank: number; pitch: number; lastY: number;
+}
+
 export interface Actor extends Marker {
   port: Base;
   slot: Slot;
@@ -23,13 +29,16 @@ export interface Actor extends Marker {
   death: number;
   center: number;
   goal: number;
-  flight?: { x: number; y: number; z: number; heading: number; mix: number; flash: number; returning: boolean };
+  flight?: Flight;
+  pushX: number;
+  pushZ: number;
+  recoil: number;
 }
 export function actor(unit: Unit, port: Base, slot: Slot, delay: number): Actor {
   const phase = random(hash(unit.id))() * tau;
   return {
     x: port.x + slot.x, z: port.z + slot.z, port, slot, unit, phase, angle: 0, age: -delay, death: 0,
-    size: tier(unit), goal: tier(unit), visible: false, altitude: 0, center: 0,
+    size: tier(unit), goal: tier(unit), visible: false, altitude: 0, center: 0, pushX: 0, pushZ: 0, recoil: 0,
   };
 }
 function decal(type: "ring" | "halo" | "portal" | "berth") {
@@ -144,7 +153,7 @@ export function createArmy() {
   const scorch = batch(new PlaneGeometry().rotateX(-Math.PI / 2),
     new MeshBasicMaterial({ map: maps[0], transparent: true, depthWrite: false, opacity: .92 }), 64);
   const laser = batch(new CylinderGeometry(.5, .5, 1, 5),
-    new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false }), 16);
+    new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false }), 208);
   const ships = new Map<ProviderId, ReturnType<typeof prepare>>();
   function prepare(id: ProviderId) {
     const detail = model(id);
@@ -171,31 +180,49 @@ export function createArmy() {
       tx += (flight.x - tx) * flight.mix;
       tz += (flight.z - tz) * flight.mix;
     }
-    a.x += (tx - a.x) * ease;
-    a.z += (tz - a.z) * ease;
-    const heading = flight && flight.mix > .03 ? flight.heading : selected ? yaw + .57 : patrol?.angle ?? (slot.x < 0 ? .36 : -.36);
-    const diff = heading - a.angle;
-    a.angle += Math.atan2(Math.sin(diff), Math.cos(diff)) * ease;
     const arrival = clamp(a.age / .48, 0, 1), departure = a.death;
     const warp = departure || 1 - arrival;
-    const x = a.x, z = a.z, s = a.size * (1 - warp ** 2) * (selected ? 1 : .94);
+    const s = a.size * (1 - warp ** 2) * (selected ? 1 : .94);
     let y = stopped ? .23 * s : patrol ? 1.48 + bob * .2 : running ? .32 + bob * .08 : .15 + bob * .024;
     if (flight) y += (flight.y - y) * flight.mix;
+    const dx = tx - a.x, dz = tz - a.z;
+    const flying = flight?.pilot && flight.mix > .01;
+    const heading = flying ? (Math.abs(dx) + Math.abs(dz) > .0001 ? Math.atan2(dx, dz) : a.angle)
+      : selected ? yaw + .57 : patrol?.angle ?? (slot.x < 0 ? .36 : -.36);
+    const diff = heading - a.angle, turnRate = Math.atan2(Math.sin(diff), Math.cos(diff));
+    if (flying) {
+      const follow = 1 - Math.exp(-dt * 12);
+      flight.bank += (clamp(-turnRate * .28 / Math.max(.001, dt), -.96, .96) - flight.bank) * follow;
+      flight.pitch += (clamp(Math.atan2(flight.lastY - y, Math.hypot(dx, dz)), -.76, .76) - flight.pitch) * follow;
+      flight.lastY = y;
+    }
+    a.angle += turnRate * (flying ? 1 : ease);
+    a.x += dx * (flight ? 1 : ease);
+    a.z += dz * (flight ? 1 : ease);
+    const kick = a.recoil, shake = kick * Math.sin(19 * kick);
+    const x = a.x + kick * a.pushX, z = a.z + kick * a.pushZ;
+    a.recoil = Math.max(0, kick - dt * 2.85);
     const height = m.height * s;
     a.center = y + height * .48; a.altitude = y + height;
-    const tilt = stopped ? -.37 : patrol || flight ? .13 + .092 * bob : .018 * bob;
-    const pitch = stopped ? .17 : patrol ? .064 * bob : 0;
+    const tilt = (stopped ? -.37 : flying ? flight.bank + flight.roll : patrol ? .13 + .092 * bob : .018 * bob) + shake * .36;
+    const pitch = stopped ? .17 : flying ? flight.pitch : patrol ? .064 * bob : 0;
+    const angle = a.angle + shake * .25;
     const flicker = .76 + .21 * Math.sin(29 * t + p) + .08 * Math.sin(63 * t);
     const pulse = .57 + .42 * Math.sin(6 * t + p);
-    const brightness = (deploying ? flicker : asleep ? .67 : 1) + (flight?.flash ?? 0) * 4;
+    const brightness = (deploying ? flicker : asleep ? .67 : 1) + kick ** 3 * 3.6;
     const hull = tone.setRGB(brightness, Number(stopped), Number(deploying));
     const depth = s * (1 + 3.16 * warp);
-    m.body.add(hull, x, y, z, s, s, depth, pitch, a.angle, tilt);
+    let mx = x, my = y, mz = z;
+    if (flying) {
+      pos.set(0, height * .48, 0).applyEuler(euler.set(pitch, angle, tilt, "YXZ"));
+      mx -= pos.x; my = a.center - pos.y; mz -= pos.z;
+    }
+    m.body.add(hull, mx, my, mz, s, s, depth, pitch, angle, tilt);
     const turn = stopped || asleep ? 0 : m.orbit ? t * 1.16 + p : Math.sin(2.1 * t + p) * .052;
-    if (!stopped || a.unit.provider !== "boat") m.moving.add(hull, x, y, z, s, s, depth, pitch, a.angle + turn, tilt);
+    if (!stopped || a.unit.provider !== "boat") m.moving.add(hull, mx, my, mz, s, s, depth, pitch, angle + turn, tilt);
     if (m.glow && !stopped) {
       const power = asleep ? .16 + .1 * bob : deploying ? 3.8 * flicker : error ? 6 * pulse : 3.6;
-      m.glow.add(tone.setRGB(power, Number(error), 0), x, y, z, s, s, depth, pitch, a.angle, tilt);
+      m.glow.add(tone.setRGB(power, Number(error), 0), mx, my, mz, s, s, depth, pitch, angle, tilt);
     }
     if (stopped) {
       scorch.add(char, x, .065, z, s * 3.42);
@@ -215,12 +242,13 @@ export function createArmy() {
     }
     if (stopped || asleep && !flight) return;
     if (running || flight) {
-      const rear = s * 1.34;
-      const dx = Math.sin(a.angle), dz = Math.cos(a.angle);
-      halo.add(tone.copy(m.accent).multiplyScalar(.64), x - rear * dx, y + s * .39, z - rear * dz,
-        s * .48, 1, s * (2.32 + .3 * bob), pitch, a.angle, tilt);
-      spark.add(tone.copy(m.accent).multiplyScalar(1.7), x - s * dx, y + s * .39, z - s * dz,
-        s * .084, s * .071, .74 * s, pitch, a.angle, tilt);
+      const rear = s * (flying ? 1.87 : 1.34);
+      const dx = Math.sin(angle) * Math.cos(pitch), dz = Math.cos(angle) * Math.cos(pitch);
+      const exhaust = flying ? a.center + rear * Math.sin(pitch) : y + s * .39;
+      halo.add(tone.copy(m.accent).multiplyScalar(flying ? 1.45 : .64), x - rear * dx, exhaust, z - rear * dz,
+        s * (flying ? .84 : .48), 1, s * ((flying ? 4.2 : 2.32) + .3 * bob), pitch, angle);
+      spark.add(tone.copy(m.accent).multiplyScalar(1.7), x - rear * dx, exhaust, z - rear * dz,
+        s * .084, s * .071, (flying ? 2.2 : .74) * s, pitch, angle, tilt);
       return;
     }
     if (deploying) {

@@ -146,22 +146,36 @@ test("the demo fleet can stop one running sandbox on demand", () => {
   assert.equal(stopped.length, 1);
 });
 
+function audio(state: AudioContextState) {
+  const log: string[] = [], gains: number[] = [], pans: number[] = [];
+  const param = (name: string) => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() { log.push(name); } });
+  const node = (kind: string): Record<string, unknown> => new Proxy({ connect() {}, start() { log.push(`start:${kind}`); }, stop() {} } as Record<string, unknown>, {
+    get(target, key) {
+      if (key in target) return target[key as string];
+      if (key === "buffer") return undefined;
+      return (target[key as string] = param(String(key)));
+    },
+  });
+  const ctx = {
+    state, currentTime: 0, sampleRate: 8000, destination: {}, resume() { log.push("resume"); this.state = "running"; },
+    createGain: () => { const n = node("gain"); gains.push(0); const i = gains.length - 1; Object.defineProperty(n.gain, "value", { set: v => { gains[i] = v; }, get: () => gains[i] }); return n; },
+    createStereoPanner: () => { const n = node("pan"); Object.defineProperty(n.pan, "value", { set: v => { pans.push(v); }, get: () => 0 }); return n; },
+    createOscillator: () => node("osc"), createBiquadFilter: () => node("filter"), createDynamicsCompressor: () => node("comp"),
+    createConvolver: () => node("convolver"), createBufferSource: () => node("noise"),
+    createBuffer: (_: number, length: number) => ({ getChannelData: () => new Float32Array(length) }),
+  };
+  return { ctx: ctx as unknown as AudioContext, log, gains, pans };
+}
+
 test("sound respects mute and waits for the browser to allow audio; shots are throttled", () => {
-  const calls: string[] = [];
-  const context = (state: AudioContextState) => ({
-    state, currentTime: 0, sampleRate: 8000, destination: {}, resume(this: { state: AudioContextState }) { calls.push("resume"); this.state = "running"; },
-    createGain: () => ({ connect() {}, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } }),
-    createOscillator: () => ({ connect() {}, start() { calls.push("laser"); }, stop() {}, frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } }),
-    createBuffer: () => ({ getChannelData: () => new Float32Array(8000) }), createBufferSource: () => ({ connect() {}, start() { calls.push("boom"); } }),
-    createBiquadFilter: () => ({ connect() {}, frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } }),
-  }) as unknown as AudioContext;
-  let muted = true, time = 0;
-  const { play, unlock } = createSfx({ muted: () => muted, context: () => context("suspended"), now: () => time });
+  const a = audio("suspended");
+  let muted = true, time = 500;
+  const { play, unlock } = createSfx({ muted: () => muted, context: () => a.ctx, now: () => time, random: () => .5 });
   assert.equal(play("boom"), false);
-  assert.deepEqual(calls, [], "muted: nothing created, nothing played");
+  assert.deepEqual(a.log, [], "muted: nothing created, nothing played");
   muted = false;
   assert.equal(play("laser"), false, "suspended context asks to resume");
-  assert.deepEqual(calls, ["resume"]);
+  assert.deepEqual(a.log, ["resume"]);
   time = 1000;
   assert.equal(play("laser"), true);
   time = 1050;
@@ -171,8 +185,27 @@ test("sound respects mute and waits for the browser to allow audio; shots are th
   assert.equal(play("boom"), true);
   muted = true;
   assert.equal(play("boom"), false);
-  assert.deepEqual(calls, ["resume", "laser", "laser", "boom"]);
+  assert.equal(a.log.filter(l => l === "start:osc").length, 2 * 3 + 2, "two lasers with saw, square and sine layers, one boom with sine and triangle");
+  assert.ok(a.log.filter(l => l === "start:noise").length >= 2 + 2 + 11, "noise layers: crack per laser, burst, body and debris crackle per boom");
   unlock();
+});
+
+test("sounds are placed in the stereo field and fade with distance", () => {
+  const a = audio("running");
+  let t = 0;
+  const sfx = createSfx({ muted: () => false, context: () => a.ctx, now: () => (t += 1000), random: () => .5 });
+  sfx.play("laser", { pan: -2, near: 1 });
+  sfx.play("laser", { pan: .5, near: 1 });
+  sfx.play("boom", { pan: 3, near: 1 });
+  assert.deepEqual(a.pans.map(v => +v.toFixed(2)), [-.8, .4, .7], "pan is clamped to the screen and scaled");
+  const loudest = (near: number) => {
+    const x = audio("running");
+    createSfx({ muted: () => false, context: () => x.ctx, random: () => .5 }).play("boom", { pan: 0, near });
+    return Math.max(...x.gains.filter(v => v !== .5 && v !== .55));
+  };
+  assert.ok(loudest(1) > loudest(.15), "an explosion far from the camera is quieter");
+  const defaults = audio("running");
+  assert.equal(createSfx({ muted: () => false, context: () => defaults.ctx }).play("laser"), true, "works without a position");
 });
 
 test("the skirmish setting defaults on, persists, and ignores corrupt storage", () => {

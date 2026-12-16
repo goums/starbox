@@ -174,3 +174,4 @@ npm run start -- feed   # run a producer (keys from the environment)
 
 Stack: Vite, TypeScript, three.js, a dependency-free Node HTTP server. Adapters live in `src/adapters/` and are used by the server side only (producer and the legacy local server).
 
+Not affiliated with any provider; provider names and logos are trademarks of their owners.

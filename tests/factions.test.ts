@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { borders, FACTION_GRID, FACTIONS, neighbours, townTier } from "../src/factions";
+import { borders, FACTION_GRID, FACTIONS, neighbours, SETTLEMENTS, settlementLabel, settlementName, townTier } from "../src/factions";
 import { layout } from "../src/scene/layout";
 import { PROVIDERS } from "../src/providers";
 import type { ProviderId, Unit } from "../src/types";
@@ -56,4 +56,20 @@ test("portrait layout keeps all factions and stacks them taller than wide", () =
   const wide = layout(fleet("boat", 12)), tall = layout(fleet("boat", 12), true);
   assert.equal(tall.bases.length, 15);
   assert.ok(tall.depth > wide.depth && tall.width < wide.width);
+});
+
+test("every faction has its own ladder of six settlement names and the tier stays visible", () => {
+  const ladders = new Set<string>();
+  for (const id of FACTIONS) {
+    const names = SETTLEMENTS[id];
+    assert.equal(names.length, 6);
+    assert.equal(new Set(names).size, 6, `${id} names are distinct`);
+    ladders.add(names.join("|"));
+  }
+  assert.equal(ladders.size, 15, "no two factions share a ladder");
+  assert.equal(settlementName("boat", 2), "Docks");
+  assert.equal(settlementName("briq", 5), "Monolith");
+  assert.equal(settlementLabel("boat", 2), "Docks · T2");
+  assert.equal(settlementName("boat", 9), "Armada");
+  assert.equal(settlementName("boat", -1), "Mooring");
 });

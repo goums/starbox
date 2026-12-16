@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Starbox — Faction marks</title>
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; padding:26px 36px 30px; background:#070e1b; color:#e9f4ff; font:15px/1.35 system-ui,sans-serif }
+    main, header { max-width:1500px; margin:auto }
+    header { display:flex; align-items:center; justify-content:space-between; margin-bottom:24px }
+    h1 { font-size:24px; font-weight:500; margin:0; color:#98aec7 }
+    strong { font-weight:750; color:#f0f8ff; margin-right:15px }
+    main { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:14px }
+    section { border:1px solid #2d415a; border-radius:6px; padding:13px 18px; background:#0c1829; display:flex; align-items:center; justify-content:space-between; gap:10px }
+    h2 { margin:0 0 4px; font-size:18px; font-weight:650; color:var(--chip) }
+    small, span { font:12px/1.4 ui-monospace,monospace; color:#9db9d5 }
+    figure { margin:0; display:grid; grid-template-columns:repeat(2,94px); gap:12px; text-align:center }
+    figure div { background:#07101f; color-scheme:dark; border-radius:4px; height:84px; display:grid; place-items:center }
+    figure.light div { background:#f4f6fc; color-scheme:light }
+    figcaption { font:11px/1.8 ui-monospace,monospace; color:#9db9d5; letter-spacing:.07em; text-transform:uppercase }
+    img { width:64px; height:64px; object-fit:contain }
+    @media(max-width:500px){body{padding:12px}main{grid-template-columns:1fr}section{padding:8px}figure{grid-template-columns:repeat(2,72px);gap:4px}span{display:none}}
+  </style>
+</head>
+<body>
+  <header><h1><strong>Starbox</strong>Faction marks</h1><span>15 providers · SVG vs live source · 64 px</span></header>
+  <main></main>
+  <script type="module">
+    import { logoSvg } from "./src/logo.ts";
+    import { brands } from "./src/scene/brand.ts";
+    const sources = {
+      boat: "boat.dev/icon.svg", munito: "munito.ai/favicon.svg", briq: "briq.cloud/icon.svg",
+      instabox: "instabox.sh/docs/favicon.svg", luxor: "luxor.ai/icon.svg", agents37: "www.agent37.com/192.png",
+      runcloud: "run.cloud/icon.svg", lizard: "lizard.build/favicon.ico",
+      celesto: "ik.imagekit.io/gradsflow/celestoai/logo/celesto-logo_KDV0f6bxO.svg",
+      superserve: "www.superserve.ai/favicon.svg", orble: "orble.tech/logo.svg",
+      depot: "depot.dev/favicon-dark/favicon.svg", styne: "styne.ai/icon.svg",
+      avrea: "avrea.com/favicon.svg", archil: "archil.com/icon.svg",
+    };
+    for (const [id, path] of Object.entries(sources)) {
+      const section = document.createElement("section");
+      section.style.setProperty("--chip", brands[id].chip);
+      const light = id === "boat" || id === "agents37";
+      const host = id === "celesto" ? "celesto.ai" : path.split("/")[0].replace(/^www\./, "");
+      section.innerHTML = `<div><h2>${brands[id].name}</h2><small>${host}</small></div>
+        <figure class="${light ? "light" : ""}">
+          <div>${logoSvg(id, 64)}</div><div><img src="https://${path}" referrerpolicy="no-referrer" alt="${brands[id].name}"></div>
+          <figcaption>Starbox</figcaption><figcaption>Official</figcaption>
+        </figure>`;
+      document.querySelector("main").append(section);
+    }
+  </script>
+</body>
+</html>

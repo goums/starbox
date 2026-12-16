@@ -10,6 +10,7 @@ import { backdrop } from "./backdrop";
 import { createCamera } from "./camera";
 import { createCombat } from "./combat";
 import { createHud } from "./hud";
+import { insignia } from "./insignia";
 import { corner, layout, tier } from "./layout";
 import { createSpace } from "./space";
 import { postfx } from "./postfx";
@@ -37,7 +38,6 @@ export function createBattlefield(opts: BattlefieldOptions): FactionField {
   let filter: Set<ProviderId> | null = null;
   let selected: string | null = null, hover: string | null = null;
   const shown = (u: Unit) => !filter || filter.has(u.provider);
-  const combat = createCombat(actors, shown, army.fx);
   const sphere = new Sphere(), hit = new Vector3();
   function setHover(a?: Actor) {
     const id = a?.unit.id ?? null;
@@ -75,7 +75,9 @@ export function createBattlefield(opts: BattlefieldOptions): FactionField {
     } else setHover(found);
   }
   const rig = createCamera(canvas, pick, setHover);
-  const hud = createHud(container, rig.camera, rig.moveTo);
+  const combat = createCombat(actors, shown, army.fx, rig.camera);
+  const marks = insignia();
+  const hud = createHud(container, rig.camera, rig.moveTo, marks);
   const effects = postfx(renderer, scene, rig.camera);
   function focus(id: string) {
     if (!id) return rig.home();
@@ -108,7 +110,7 @@ export function createBattlefield(opts: BattlefieldOptions): FactionField {
     if (next !== signature) {
       signature = next;
       if (space) space.setMap(nextMap);
-      else { space = createSpace(nextMap); scene.add(space.group); }
+      else { space = createSpace(nextMap, marks); scene.add(space.group); }
       map = nextMap;
       rig.fit(map, first);
     } else {
@@ -139,7 +141,7 @@ export function createBattlefield(opts: BattlefieldOptions): FactionField {
   }
   let frame = 0, last = 0, t = 0;
   const stats = { frames: 0, cpu: 0, submit: 0, calls: 0, triangles: 0, quality: 0 };
-  if (import.meta.env.DEV) Object.assign(canvas, { stats });
+  if (import.meta.env.DEV) Object.assign(canvas, { stats, moveTo: rig.moveTo });
   function render(ms: number) {
     if (document.hidden) return;
     const started = import.meta.env.DEV ? performance.now() : 0;
@@ -181,7 +183,7 @@ export function createBattlefield(opts: BattlefieldOptions): FactionField {
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visibility);
       observer.disconnect();
-      combat.dispose(); rig.dispose(); hud.dispose(); army.dispose(); space?.dispose(); sky.dispose(); effects.dispose();
+      combat.dispose(); rig.dispose(); hud.dispose(); army.dispose(); space?.dispose(); marks.dispose(); sky.dispose(); effects.dispose();
       renderer.dispose(); canvas.remove();
     },
   };

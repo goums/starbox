@@ -318,3 +318,6 @@ dialog #hotkeys dd { color:var(--cyan); }
 #settings .setting-actions button { margin:0; padding:7px 12px; font-size:13px; }
 #settings [role=status] { margin-top:10px; min-height:1.5em; color:#ffd183; font-size:12px; }
 #panel.faction .zone-name { display:flex; align-items:center; gap:9px; }
+#legal { position:fixed; right:12px; bottom:calc(var(--console-h) + 6px); z-index:5; max-width:46vw; text-align:right; pointer-events:none;
+  font:10px/1.3 var(--mono); letter-spacing:.03em; color:#8fa7ba; opacity:.62; text-shadow:0 1px 3px #020611; }
+@media(max-width:680px) { #legal { left:12px; right:12px; max-width:none; font-size:9px; } }

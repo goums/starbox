@@ -156,8 +156,8 @@ function play(event: Combat) {
     if (event.kind === "kill") release(event.unitId);
   };
   bf.playCombat(event, {
-    onShot: () => sfx.play("laser"),
-    onImpact: () => { if (event.kind === "kill") { sfx.play("boom"); release(event.unitId); } },
+    onShot: at => sfx.play("laser", at),
+    onImpact: at => { if (event.kind === "kill") { sfx.play("boom", at); release(event.unitId); } },
     done,
   });
 }

@@ -1,7 +1,8 @@
 import { createBattlefield } from "./Battlefield";
-import { FACTION_EVENT, FACTIONS, neighbours } from "../factions";
+import { FACTION_EVENT, FACTIONS, neighbours, type SoundPoint } from "../factions";
 import type { ProviderId, Unit, UnitState } from "../types";
-import { tier } from "./layout";
+import { layout, tier } from "./layout";
+import { reach } from "./station";
 
 const params = new URLSearchParams(location.search);
 const units: Unit[] = [];
@@ -57,9 +58,18 @@ button("flip", () => {
   chosen.command = chosen.state === "running" ? "pnpm typecheck" : undefined;
   field.select(chosen.id); sync();
 });
-const playback = { shots: 0, impacts: 0, finished: 0 };
-const onShot = () => { playback.shots++; };
+const playback = { shots: 0, impacts: 0, finished: 0, pan: 0, near: 0 };
+const onShot = (at?: SoundPoint) => { playback.shots++; if (at) Object.assign(playback, at); };
 const done = () => { playback.finished++; };
+function watch(attacker: ProviderId = "boat", defender: ProviderId = "instabox", distance = 74) {
+  const { bases } = layout(units, innerWidth < innerHeight);
+  const a = bases.find(b => b.provider === attacker)!, b = bases.find(b => b.provider === defender)!;
+  const d = Math.hypot(b.x - a.x, b.z - a.z);
+  const dx = (b.x - a.x) / d, dz = (b.z - a.z) / d;
+  const border = (d + reach(a, dx, dz) - reach(b, dx, dz)) / 2;
+  const moveTo = Reflect.get(document.querySelector(".rts-field")!, "moveTo");
+  moveTo?.({ x: a.x + dx * border, z: a.z + dz * border - 4 }, distance);
+}
 function skirmish(attacker: ProviderId = "boat", defender: ProviderId = "instabox") {
   field.playCombat({ kind: "skirmish", id: ++counter, attacker, defender, ships: 4, seed: 71 + counter }, { onShot, done });
 }
@@ -70,21 +80,25 @@ function kill(unitId = chosen.id) {
   if (!attacker) return;
   field.playCombat({ kind: "kill", id: ++counter, attacker, unitId, seed: counter + 7 }, {
     onShot, done,
-    onImpact() { playback.impacts++; target.state = "stopped"; target.command = undefined; sync(); },
+    onImpact(at) {
+      playback.impacts++;
+      if (at) Object.assign(playback, at);
+      target.state = "stopped"; target.command = undefined; sync();
+    },
   });
 }
-button("skirmish", () => skirmish());
+button("skirmish", () => { watch(); skirmish(); });
 button("kill", () => kill());
 window.addEventListener("keydown", e => {
   if (e.repeat) return;
-  if (e.code === "KeyB") skirmish();
+  if (e.code === "KeyB") { watch(); skirmish(); }
   if (e.code === "KeyK") kill();
 });
 window.addEventListener(FACTION_EVENT, e => field.focus((e as CustomEvent).detail.key));
 sync();
 if (params.has("clean")) document.querySelector("nav")!.hidden = true;
 Object.assign(window, { lab: {
-  field, units, inspect, skirmish, kill, playback, choose(i: number) { chosen = units[i]; inspect(); },
+  field, units, inspect, watch, skirmish, kill, playback, choose(i: number) { chosen = units[i]; inspect(); },
   reset(total: number, awake?: number) { populate(total, awake); chosen = units[0] || sample("boat", 0); sync(); field.focus(""); },
   get stats() { return Reflect.get(document.querySelector(".rts-field")!, "stats"); },
 } });

@@ -5,7 +5,7 @@ import type { ProviderStatus } from "./feed";
 import { providerDescription } from "./onboarding";
 import { portrait } from "./ui/portrait";
 import { shortZone, sourceLabel } from "./zones";
-import { TOWN_NAMES, townTier } from "./factions";
+import { settlementLabel, townTier } from "./factions";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
@@ -85,7 +85,7 @@ export function renderFaction(el: HTMLElement, provider: ProviderId, members: Un
   el.className = "bay summary zone faction";
   el.style.setProperty("--c", p.color);
   el.innerHTML = `<div class="rollup">
-    <h2><i></i>${esc(TOWN_NAMES[townTier(running)])} <span>${members.length} units · ${running} running</span></h2>
+    <h2><i></i>${esc(settlementLabel(provider, townTier(running)))} <span>${members.length} units · ${running} running</span></h2>
     <div class="zone-name" title="${esc(p.tagline)}">${logoSvg(provider, 22)} ${esc(p.name)}</div>
     <div class="states">${counts.map(({ state, n }) => `<div class="${state}"><i></i>${state}<b>${n}</b></div>`).join("")}</div>
     <div class="unit-actions"><button id="zn-focus">Focus <kbd>F</kbd></button><button id="zn-close" aria-label="Close faction" title="Close (Esc)">×</button></div>

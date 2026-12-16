@@ -1,11 +1,12 @@
 import {
-  Color, DoubleSide, Group, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry,
+  Color, DoubleSide, Group, InstancedBufferAttribute, InstancedMesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PlaneGeometry,
 } from "three";
 import type { ProviderId } from "../types";
 import { brands } from "./brand";
 import { causeway, deck, deckTexture } from "./deck";
 import { type Base, type Layout, clamp, corner, tau } from "./layout";
 import { Builder } from "./shapes";
+import type { Insignia } from "./insignia";
 
 const plate = "#bccddf", steel = "#47516b", joint = "#111c30", white = "#ffffff";
 const signs = [-1, 1];
@@ -171,12 +172,19 @@ export function reach(b: Base, dx: number, dz: number) {
     (b.halfWidth + b.radius * (1 - corner)) / (Math.abs(dx) + Math.abs(dz)));
 }
 
-export function stations(initial: Layout) {
+export function stations(initial: Layout, marks: Insignia) {
   const group = new Group(), pose = new Object3D(), color = new Color();
   const hull = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
   const light = new MeshBasicMaterial({ vertexColors: true, color: new Color(1.8, 1.8, 1.8) });
   const blink = light.clone();
   const surface = new MeshBasicMaterial({ map: deckTexture(), alphaTest: .5 });
+  const badge = new MeshBasicMaterial({ map: marks.texture, alphaTest: .33, side: DoubleSide });
+  badge.onBeforeCompile = shader => {
+    shader.vertexShader = "attribute vec2 tileOffset;\n" + shader.vertexShader.replace("#include <uv_vertex>", `
+      #include <uv_vertex>
+      vMapUv = tileOffset + vMapUv * .25;
+    `);
+  };
   const meshes: InstancedMesh[] = [], transforms: (() => void)[] = [];
   let map = initial, from = initial.bases, progress = 1;
   type Placement = (b: Base, side: number, i: number) => boolean;
@@ -224,6 +232,9 @@ export function stations(initial: Layout) {
   parts(deck(), platform);
   batch(new InstancedMesh(new PlaneGeometry(31, 20).rotateX(-Math.PI / 2), surface, map.bases.length), platform, "surface");
   parts(command(), headquarters);
+  const flag = new PlaneGeometry(2.16, 2.16).rotateX(-.88).translate(-2.21, 4.63, -1.53);
+  flag.setAttribute("tileOffset", new InstancedBufferAttribute(marks.uv, 2));
+  batch(new InstancedMesh(flag, badge, map.bases.length), headquarters, "badge");
   map.bases.forEach((b, i) => {
     batch(new InstancedMesh(crown(b.provider).geometry().translate(0, 1.91, 0), hull, 1), headquarters, "hull", false, i);
   });
@@ -270,7 +281,7 @@ export function stations(initial: Layout) {
     dispose() {
       for (const mesh of meshes) { mesh.geometry.dispose(); mesh.dispose(); }
       surface.map?.dispose();
-      for (const m of [hull, light, blink, surface]) m.dispose();
+      for (const m of [hull, light, blink, surface, badge]) m.dispose();
     },
   };
 }
