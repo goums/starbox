@@ -8,7 +8,7 @@ Each provider flies its own original ship, drawn to evoke the brand (palette, ma
 
 ![The 13 provider ships](docs/ships.jpg)
 
-**Hosted:** https://goums.github.io/starbox/ (a built-in demo fleet, plus any feed you connect).
+**Hosted:** https://goums.github.io/starbox/ (path `/simbox/` until the rename is live). It opens on the live ci-router staging feed (`https://feed.stg.ci-router.com/feed.json`, set in the Pages workflow via the `STARBOX_FEEDS` repository variable or its built-in default); the built-in Demo and any other feed can be added from the Feeds dialog.
 
 ## Architecture: producer and feeds
 
