@@ -29,7 +29,7 @@ providers' list APIs -> producer (keys, in memory) -> GET /feed.json -> Starbox 
    BRIQ_API_KEY=... MUNITO_API_KEY=... npx github:goums/starbox feed
    ```
    It serves `http://127.0.0.1:8787/feed.json` (and `/healthz`, nothing else), reading keys from the environment or `--env FILE`. A second key set for the same provider (say a staging account): `MUNITO_API_KEY__PROD=...`. Group labels are published only through `FEED_ZONE_MAP` (see FEED.md).
-2. **Open Starbox** (the hosted page, `npm run dev`, or the built `dist/`), press the feeds button (or K), and click **Connect http://127.0.0.1:8787/feed.json**. Browsers allow a hosted https page to read a loopback feed (Safari may not; use `npm run dev` there).
+2. **Open Starbox** (the hosted page, `npm run dev`, or the built `dist/`), press the feeds button (or K), and click **Connect http://127.0.0.1:8787/feed.json**. A hosted https page reading a loopback feed is a "local network" request: Chrome may ask for permission (an unattended or headless Chrome shows nothing and the request times out), and Safari blocks it. If it does not connect, open Starbox from `npm run dev` or any local `http://127.0.0.1` copy of `dist/`, which always works.
 
 Docker: `docker build -t starbox-feed . && docker run -p 8787:8787 -e MUNITO_API_KEY starbox-feed` (distroless, non-root, read-only filesystem friendly).
 

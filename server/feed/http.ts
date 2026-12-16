@@ -24,7 +24,7 @@ export function respond(producer: Pick<FeedProducer, "snapshot" | "intervalSecon
   const path = target.startsWith("/") ? target.split(/[?#]/, 1)[0] : "";
   const known = path === "/feed.json" || path === "/healthz";
   if (!known) return { status: 404, headers: { ...BASE, "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }, body: "Not found\n" };
-  if (method === "OPTIONS") return { status: 204, headers: { ...BASE, "access-control-allow-methods": "GET, HEAD, OPTIONS", "access-control-allow-headers": "if-none-match", "access-control-max-age": "86400", allow: "GET, HEAD, OPTIONS" } };
+  if (method === "OPTIONS") return { status: 204, headers: { ...BASE, "access-control-allow-methods": "GET, HEAD, OPTIONS", "access-control-allow-headers": "if-none-match", "access-control-max-age": "86400", "access-control-allow-private-network": "true", allow: "GET, HEAD, OPTIONS" } };
   if (method !== "GET" && method !== "HEAD") return { status: 405, headers: { ...BASE, allow: "GET, HEAD, OPTIONS", "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }, body: "Method not allowed\n" };
   const head = method === "HEAD";
   const snap: Snapshot | undefined = producer.snapshot;
