@@ -1,14 +1,14 @@
-# ⚔️ Simbox
+# ✦ Starbox
 
 Every sandbox/VM you have running, across 13 sandbox providers, as ships in a 3D real-time-strategy space scene inspired by classic space-platform maps: each project is a command station on a metal deck platform, platforms are joined by bridges, every sandbox is a ship parked or flying around its base, and unassigned sandboxes sit on a damaged salvage platform. A fixed-angle RTS camera and a bottom console (sector map, selection portrait and info, command card) round it out. All art is original.
 
-![Simbox space fleet](docs/overview.jpg)
+![Starbox space fleet](docs/overview.jpg)
 
 Each provider flies its own original ship, drawn to evoke the brand (palette, mascot or logo motif), not copied from it:
 
 ![The 13 provider ships](docs/ships.jpg)
 
-**Hosted demo:** https://goums.github.io/simbox/ (demo data; briq and lizard also work live with a key typed into the page). For all 13 providers, run it locally.
+**Hosted demo:** https://goums.github.io/starbox/ (demo data; briq and lizard also work live with a key typed into the page). For all 13 providers, run it locally.
 
 ## Quick start (local, 3 steps)
 
@@ -21,26 +21,30 @@ Each provider flies its own original ship, drawn to evoke the brand (palette, ma
 2. **Run it** from that folder (needs Node 20+):
 
    ```
-   npx github:goums/simbox
+   npx github:goums/starbox
    ```
-   or, from a clone: `git clone https://github.com/goums/simbox && cd simbox && pnpm i && pnpm start` (put `.env` in the repo folder, or use `--env path/to/.env`).
+   or, from a clone: `git clone https://github.com/goums/starbox && cd starbox && pnpm i && pnpm start` (put `.env` in the repo folder, or use `--env path/to/.env`).
 3. **Done.** Your browser opens http://127.0.0.1:1420. Providers without a key show as *not configured*; a wrong key shows *bad key* without breaking the others.
 
-Simbox shows **currently existing** sandboxes: stopped/terminated ones are hidden and counted in a **"+N stopped"** button in the top bar (click to reveal up to 150 of the newest per provider; the rest are counted but not drawn, so a 3,000-sandbox account stays smooth). Where a provider API can filter by state (munito, run.cloud) only live sandboxes are fetched every poll; the full list is refreshed every 5 minutes for the counter.
+Starbox shows **currently existing** sandboxes: stopped/terminated ones are hidden and counted in a **"+N stopped"** button in the top bar (click to reveal up to 150 of the newest per provider; the rest are counted but not drawn, so a 3,000-sandbox account stays smooth). Where a provider API can filter by state (munito, run.cloud) only live sandboxes are fetched every poll; the full list is refreshed every 5 minutes for the counter.
 
 ![Stopped sandboxes revealed (capped)](docs/stopped-revealed.jpg)
 
-Options: `--port N` (or `SIMBOX_PORT`, default 1420, falls back to the next free port), `--env FILE`, `--no-open` (or `SIMBOX_OPEN=0`), `SIMBOX_POLL_SECONDS` (default 15), `SIMBOX_FULL_POLL_SECONDS` (default 300).
+Options: `--port N` (or `STARBOX_PORT`, default 1420, falls back to the next free port), `--env FILE`, `--no-open` (or `STARBOX_OPEN=0`), `STARBOX_POLL_SECONDS` (default 15), `STARBOX_FULL_POLL_SECONDS` (default 300).
 
-**Debugging a provider:** `npx github:goums/simbox --inspect` calls each configured provider once and prints the redacted shape of its first raw list item (field names and value types only, no values) plus how well the fields mapped, then exits. Paste that output into an issue when a provider shows the wrong sizes or no project grouping.
+**Debugging a provider:** `npx github:goums/starbox --inspect` calls each configured provider once and prints the redacted shape of its first raw list item (field names and value types only, no values) plus how well the fields mapped, then exits. Paste that output into an issue when a provider shows the wrong sizes or no project grouping.
 
 ![Local mode with dummy keys](docs/local-dummy-keys.jpg)
+
+## Renamed from Simbox
+
+Starbox was called Simbox. Everything old keeps working: the `simbox` bin is an alias of `starbox`; every `STARBOX_*` variable also reads its legacy `SIMBOX_*` name (`STARBOX_PORT`, `STARBOX_HOST`, `STARBOX_ALLOWED_HOSTS`, `STARBOX_POLL_SECONDS`, `STARBOX_FULL_POLL_SECONDS`, `STARBOX_OPEN`, and the build-time `STARBOX_BASE` / `VITE_STARBOX_*`); `window.SIMBOX_CONFIG` is still read and `indexHtml()` sets both; the fleet JSON keeps `"simbox": 1` next to `"starbox": 1`. When installing from git, the dependency *key* names the folder in `node_modules`, so `"simbox": "github:goums/starbox#<sha>"` keeps `import … from "simbox/server"` working, while `"starbox": "github:goums/starbox#<sha>"` gives `starbox/server`. Old `github:goums/simbox#<sha>` URLs keep resolving through GitHub's rename redirect.
 
 ## Security
 
 - The local server binds **127.0.0.1 only**, rejects requests whose `Host`/`Origin` isn't itself (DNS-rebinding and cross-site protection) and sends **no CORS headers**, so other websites can't read it.
 - Your keys are read from `.env` / the environment by the Node process, used only to call each provider's own API, and **never sent to the browser**: `/api/fleet` returns normalised units and per-provider status only. Provider error messages are scrubbed of key values before they reach the UI.
-- No telemetry, no third-party proxy. Use least-privilege/read-only keys where the provider offers them (Simbox only lists sandboxes). Keep `.env` out of git (it is in `.gitignore`).
+- No telemetry, no third-party proxy. Use least-privilege/read-only keys where the provider offers them (Starbox only lists sandboxes). Keep `.env` out of git (it is in `.gitignore`).
 - The hosted GitHub Pages build is frontend-only: keys typed there live in your browser's `localStorage` and go only to the provider. Most provider APIs send no CORS headers, so only briq and lizard work from Pages; see [`PROVIDERS.md`](PROVIDERS.md).
 
 ## Running behind a proxy
@@ -48,23 +52,23 @@ Options: `--port N` (or `SIMBOX_PORT`, default 1420, falls back to the next free
 By default the server only answers `127.0.0.1`/`localhost` and refuses any other `Host` or `Origin`. To put it behind a reverse proxy or a preview URL, opt in explicitly:
 
 ```bash
-npx github:goums/simbox --host 0.0.0.0 --allow-host my-preview.example.com
-# or: SIMBOX_ALLOWED_HOSTS=my-preview.example.com,other.example.com SIMBOX_HOST=0.0.0.0 npx github:goums/simbox
+npx github:goums/starbox --host 0.0.0.0 --allow-host my-preview.example.com
+# or: STARBOX_ALLOWED_HOSTS=my-preview.example.com,other.example.com STARBOX_HOST=0.0.0.0 npx github:goums/starbox
 ```
 
-- `--allow-host <host>` (repeatable) or `SIMBOX_ALLOWED_HOSTS` (comma-separated) adds exact hostnames (with or without `:port`) to the Host/Origin allowlist; `https://<host>` origins are then accepted too. Loopback keeps working.
-- `--host <addr>` (or `SIMBOX_HOST`) changes the bind address. A non-loopback address is refused unless at least one allowed host is set.
+- `--allow-host <host>` (repeatable) or `STARBOX_ALLOWED_HOSTS` (comma-separated) adds exact hostnames (with or without `:port`) to the Host/Origin allowlist; `https://<host>` origins are then accepted too. Loopback keeps working.
+- `--host <addr>` (or `STARBOX_HOST`) changes the bind address. A non-loopback address is refused unless at least one allowed host is set.
 - There is **no login screen**: anyone who can reach the proxied URL sees your fleet (names, states, regions; never your keys). Keep the proxy private (SSO/IP allowlist) and use read-only keys.
 
 ## Embedding
 
-Simbox can live inside another app's admin area: your backend keeps the provider keys, the browser only ever sees the normalised fleet JSON.
+Starbox can live inside another app's admin area: your backend keeps the provider keys, the browser only ever sees the normalised fleet JSON.
 
 ```bash
-npm i github:goums/simbox#<commit-sha>      # no npm publish; builds on install (needs Node 20+)
+npm i github:goums/starbox#<commit-sha>      # no npm publish; builds on install (needs Node 20+)
 ```
 
-**Server side** (`simbox/server`, ESM, typed):
+**Server side** (`starbox/server`, ESM, typed):
 
 | Export | What it does |
 |---|---|
@@ -72,7 +76,7 @@ npm i github:goums/simbox#<commit-sha>      # no npm publish; builds on install 
 | `createFleetHandler(keys, opts?)` | Fetch-API handler `(Request) => Promise<Response>` for Hono, Bun, Deno, Next route handlers |
 | `getFleet(keys, { includeStopped? })` | framework-agnostic one-shot: lists every configured provider once and returns the snapshot |
 | `createFleetService(keys, opts?)` | polling service with `snapshot(stopped?, { recentMinutes? }?)`, `refresh(full?)`, `close()` |
-| `indexHtml({ basePath?, apiUrl?, mode? })` / `injectConfig(html, cfg)` | the built `index.html` with `window.SIMBOX_CONFIG` (and an optional `<base>`) injected |
+| `indexHtml({ basePath?, apiUrl?, mode? })` / `injectConfig(html, cfg)` | the built `index.html` with `window.STARBOX_CONFIG` (and an optional `<base>`) injected |
 | `frontendDir` | absolute path of the built frontend (`index.html` + `assets/`) for your static middleware |
 
 `Unit.stoppedAt?: string` is an ISO timestamp when the provider reports when a unit stopped, ended, or was destroyed. `snapshot(stopped?, { recentMinutes? })` adds stopped units within that age window regardless of `stopped`; the recent subset is newest first and capped at 200 total. Handlers accept `GET …/fleet?recent=<minutes>` for values greater than 0 through 1440, optionally combined with `stopped=1`. Observed transitions are timestamped at poll time when no provider timestamp is available. `keys` is an object by provider id (`{ boat: "…", lizard: { key: "…", projectId: "…" }, depot: { key: "…", orgId: "…" } }`), and/or the `.env` variable names (`BOAT_API_KEY`, `LIZARD_PROJECT_ID`, …). The handlers serve `GET …/fleet[?stopped=1]` and `POST …/refresh[?full=1]`, match on the last path segment (so any mount prefix works), cache the snapshot and poll in the background (`pollSeconds`, default 15) after the first request. Call `.close()` on shutdown.
@@ -80,41 +84,41 @@ npm i github:goums/simbox#<commit-sha>      # no npm publish; builds on install 
 ```js
 // Express
 import express from "express";
-import { createNodeHandler, indexHtml, frontendDir } from "simbox/server";
+import { createNodeHandler, indexHtml, frontendDir } from "starbox/server";
 
 const app = express();
-app.use("/admin/simbox", requireAdmin);                       // YOUR auth, first
-app.use("/admin/simbox/api", createNodeHandler({ boat: process.env.BOAT_API_KEY, briq: process.env.BRIQ_API_KEY }));
-app.get(["/admin/simbox", "/admin/simbox/"], (_req, res) => res.type("html").send(indexHtml({ basePath: "/admin/simbox" })));
-app.use("/admin/simbox", express.static(frontendDir, { index: false }));
+app.use("/admin/starbox", requireAdmin);                       // YOUR auth, first
+app.use("/admin/starbox/api", createNodeHandler({ boat: process.env.BOAT_API_KEY, briq: process.env.BRIQ_API_KEY }));
+app.get(["/admin/starbox", "/admin/starbox/"], (_req, res) => res.type("html").send(indexHtml({ basePath: "/admin/starbox" })));
+app.use("/admin/starbox", express.static(frontendDir, { index: false }));
 ```
 
 ```js
 // Hono (Node adapter shown; the handler itself is runtime-agnostic)
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { createFleetHandler, indexHtml } from "simbox/server";
+import { createFleetHandler, indexHtml } from "starbox/server";
 
 const app = new Hono();
 const fleet = createFleetHandler({ boat: process.env.BOAT_API_KEY });
-app.use("/admin/simbox/*", requireAdmin);                     // YOUR auth, first
-app.all("/admin/simbox/api/*", (c) => fleet(c.req.raw));
-app.get("/admin/simbox", (c) => c.html(indexHtml({ basePath: "/admin/simbox" })));
-app.use("/admin/simbox/assets/*", serveStatic({ root: "./node_modules/simbox/dist", rewriteRequestPath: (p) => p.replace("/admin/simbox", "") }));
+app.use("/admin/starbox/*", requireAdmin);                     // YOUR auth, first
+app.all("/admin/starbox/api/*", (c) => fleet(c.req.raw));
+app.get("/admin/starbox", (c) => c.html(indexHtml({ basePath: "/admin/starbox" })));
+app.use("/admin/starbox/assets/*", serveStatic({ root: "./node_modules/starbox/dist", rewriteRequestPath: (p) => p.replace("/admin/starbox", "") }));
 ```
 
-**Frontend** configuration, at runtime (`window.SIMBOX_CONFIG`, which `indexHtml()` injects) or at build time:
+**Frontend** configuration, at runtime (`window.STARBOX_CONFIG`, which `indexHtml()` injects) or at build time:
 
 | Runtime key | Build-time env | Meaning |
 |---|---|---|
-| `mode: "embedded"` | `VITE_SIMBOX_MODE=embedded` | no onboarding or keys screen; the fleet always comes from the API; failures show a "Fleet unavailable" state and retry every 5 s |
-| `apiUrl` | `VITE_SIMBOX_API_URL` | base of the fleet API (default `./api`, relative to the page or `<base>`) |
+| `mode: "embedded"` | `VITE_STARBOX_MODE=embedded` | no onboarding or keys screen; the fleet always comes from the API; failures show a "Fleet unavailable" state and retry every 5 s |
+| `apiUrl` | `VITE_STARBOX_API_URL` | base of the fleet API (default `./api`, relative to the page or `<base>`) |
 | `headers`, `credentials` | | extra request headers / send cookies for a cross-origin API (same-origin is simplest) |
-| | `SIMBOX_BASE` | asset base path for `vite build` (default `./`, which already works under any path when the page URL is `…/simbox/` or you inject `<base>`) |
+| | `STARBOX_BASE` | asset base path for `vite build` (default `./`, which already works under any path when the page URL is `…/starbox/` or you inject `<base>`) |
 
-To build your own copy of the frontend: `SIMBOX_BASE=/admin/simbox/ VITE_SIMBOX_MODE=embedded VITE_SIMBOX_API_URL=/admin/simbox/api npm run build`.
+To build your own copy of the frontend: `STARBOX_BASE=/admin/starbox/ VITE_STARBOX_MODE=embedded VITE_STARBOX_API_URL=/admin/starbox/api npm run build`.
 
-> **The host app must put Simbox behind its own authentication.** The handlers do no auth, check no Host/Origin and send no CORS headers; the fleet JSON (sandbox names, states, regions, projects) is only as private as the route you mount them on. Keys stay in your server process and never reach the browser; use read-only keys.
+> **The host app must put Starbox behind its own authentication.** The handlers do no auth, check no Host/Origin and send no CORS headers; the fleet JSON (sandbox names, states, regions, projects) is only as private as the route you mount them on. Keys stay in your server process and never reach the browser; use read-only keys.
 
 ## What you get
 

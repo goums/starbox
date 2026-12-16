@@ -16,7 +16,7 @@ export interface ServerProviderStatus {
   recentStopped: number;
   at?: number;
 }
-export interface FleetSnapshot { simbox: 1; version: string; at: number; pollSeconds: number; stoppedIncluded: boolean; stoppedCap: number; providers: ServerProviderStatus[]; units: Unit[] }
+export interface FleetSnapshot { simbox: 1; starbox: 1; version: string; at: number; pollSeconds: number; stoppedIncluded: boolean; stoppedCap: number; providers: ServerProviderStatus[]; units: Unit[] }
 
 const TIMEOUT_MS = 40_000;
 /** Max stopped units drawn per provider, and max total drawn units, when the user reveals stopped ones. */
@@ -148,6 +148,6 @@ export class ServerFleet {
         room -= take.length; p.stoppedShown = take.length; units = units.concat(take);
       }
     }
-    return { simbox: 1, version: this.version, at: Date.now(), pollSeconds: this.pollSeconds, stoppedIncluded: includeStopped, stoppedCap: STOPPED_CAP_PER_PROVIDER, providers, units: inferProjects(units) };
+    return { simbox: 1, starbox: 1, version: this.version, at: Date.now(), pollSeconds: this.pollSeconds, stoppedIncluded: includeStopped, stoppedCap: STOPPED_CAP_PER_PROVIDER, providers, units: inferProjects(units) };
   }
 }

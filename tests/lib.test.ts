@@ -23,6 +23,7 @@ test("keysToEnv accepts provider ids (string or object with extras) and raw env 
 test("getFleet lists configured providers once; secrets never appear", async () => {
   const snap = await getFleet({ briq: SECRET });
   assert.equal(snap.simbox, 1);
+  assert.equal(snap.starbox, 1);
   assert.equal(snap.providers.length, 13);
   assert.equal(snap.providers.find((p) => p.id === "briq")!.state, "ok");
   assert.equal(snap.providers.find((p) => p.id === "boat")!.state, "not-configured");
@@ -71,9 +72,9 @@ test("service exposes snapshot/refresh/close and frontendDir points at the build
   assert.ok(typeof existsSync(join(frontendDir, "index.html")) === "boolean");
 });
 
-test("injectConfig adds SIMBOX_CONFIG (embedded by default) and an optional <base>, escaping markup", () => {
+test("injectConfig adds STARBOX_CONFIG (and the legacy SIMBOX_CONFIG alias) (embedded by default) and an optional <base>, escaping markup", () => {
   const html = injectConfig("<html><head><title>x</title></head></html>", { apiUrl: "/a/api", basePath: "/admin/simbox/", headers: { "x-k": "</script>" } });
-  assert.match(html, /^<html><head><base href="\/admin\/simbox\/"><script>window\.SIMBOX_CONFIG=\{"mode":"embedded","apiUrl":"\/a\/api"/);
+  assert.match(html, /^<html><head><base href="\/admin\/simbox\/"><script>window\.STARBOX_CONFIG=window\.SIMBOX_CONFIG=\{"mode":"embedded","apiUrl":"\/a\/api"/);
   assert.ok(!html.includes("</script>\"") && !/<\/script>"}/.test(html));
   assert.equal(injectConfig("<head></head>", { mode: "auto" }).includes('"mode":"auto"'), true);
 });

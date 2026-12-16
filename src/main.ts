@@ -280,7 +280,7 @@ function renderEmpty(isDemo: boolean) {
     const configured = local.providers.filter((p) => p.configured);
     const rows = configured.map((p) => `<li><i style="background:${BY_ID[p.id].color}"></i><b>${BY_ID[p.id].name}</b> ${p.state === "ok" ? "connected, no sandboxes running" : p.state === "loading" ? "checking…" : p.state === "auth" ? "key rejected: check " + ENV_SPECS[p.id].key : (p.message ?? "error")}</li>`).join("");
     if (!el) { el = document.createElement("div"); el.id = "empty"; document.body.appendChild(el); }
-    el.innerHTML = `<h2>${configured.length ? "The sector is quiet…" : "No keys found"}</h2><p>${configured.length ? "No running sandboxes at the configured providers." : "Add keys to <code>.env</code> next to where you started Simbox (see <code>.env.example</code>), then restart."}</p><ul>${rows}</ul><div class="actions"><button id="e-keys" class="primary">🔑 Providers</button><button id="e-demo">▶ Demo mode</button></div>`;
+    el.innerHTML = `<h2>${configured.length ? "The sector is quiet…" : "No keys found"}</h2><p>${configured.length ? "No running sandboxes at the configured providers." : "Add keys to <code>.env</code> next to where you started Starbox (see <code>.env.example</code>), then restart."}</p><ul>${rows}</ul><div class="actions"><button id="e-keys" class="primary">🔑 Providers</button><button id="e-demo">▶ Demo mode</button></div>`;
     el.querySelector("#e-keys")!.addEventListener("click", () => openProviders(true));
     el.querySelector("#e-demo")!.addEventListener("click", startDemo);
     return;

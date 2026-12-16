@@ -24,7 +24,7 @@ globalThis.fetch = (async (input: any) => {
 }) as typeof fetch;
 after(() => { globalThis.fetch = realFetch; });
 
-const dir = mkdtempSync(join(tmpdir(), "simbox-"));
+const dir = mkdtempSync(join(tmpdir(), "starbox-"));
 writeFileSync(join(dir, "index.html"), "<h1>hi</h1>");
 const app = createApp({ env: { BRIQ_API_KEY: SECRET, LIZARD_API_KEY: SECRET, STYNE_API_KEY: SECRET, MUNITO_API_KEY: SECRET, BOAT_API_KEY: SECRET }, staticDir: dir, pollSeconds: 60 });
 const port = await app.listen(0, true);

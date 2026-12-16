@@ -36,7 +36,7 @@ const count = (xs: string[]) => xs.reduce<Record<string, number>>((m, x) => ((m[
 export async function inspectAll(env: Record<string, string | undefined>, log: (s: string) => void = console.log) {
   const configured = PROVIDER_ORDER.filter((id) => credsFromEnv(id, env));
   if (!configured.length) { log("No provider keys found (.env). Nothing to inspect."); return; }
-  log("Simbox --inspect: redacted shapes only (key names and value types, no values; rawStates is the provider's state vocabulary).\n");
+  log("Starbox --inspect: redacted shapes only (key names and value types, no values; rawStates is the provider's state vocabulary).\n");
   for (const id of configured) {
     let first: ReturnType<typeof firstItem>;
     setTap((_url, body) => { first ??= firstItem(body); });

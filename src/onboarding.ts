@@ -7,8 +7,8 @@ import type { ProviderId } from "./types";
 import { ENV_SPECS } from "./envVars";
 import type { LocalSnapshot } from "./local";
 
-export const REPO_URL = "https://github.com/goums/simbox";
-export const LOCAL_CMD = "npx github:goums/simbox";
+export const REPO_URL = "https://github.com/goums/starbox";
+export const LOCAL_CMD = "npx github:goums/starbox";
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
 export interface OnboardingHooks { onDemo(): void; onStart(): void; onClose(): void; toast(msg: string, color?: string): void; }
@@ -20,7 +20,7 @@ export function showOnboarding(root: HTMLElement, settings: Settings, hooks: Onb
     <div class="overlay"><div class="modal" role="dialog" aria-label="Providers and keys">
       <h1>✦ SANDBOX RTS</h1>
       <p class="lead">Every sandbox you run, as a fleet in orbit. Pick your providers, or just watch a demo fleet.</p>
-      <div class="localbox"><div><b>Want all 13 providers?</b> Run Simbox locally: it reads keys from a <code>.env</code> file, calls every provider from your machine (no CORS limits) and the keys never reach the browser.
+      <div class="localbox"><div><b>Want all 13 providers?</b> Run Starbox locally: it reads keys from a <code>.env</code> file, calls every provider from your machine (no CORS limits) and the keys never reach the browser.
         <div class="cmd"><code id="ob-cmd">${LOCAL_CMD}</code><button id="ob-copy">Copy</button></div></div></div>
       <div class="disclaimer" id="disclaimer">
         <b>Frontend only.</b> This page is a static site on GitHub Pages: there is <b>no backend, no proxy and no analytics</b>.
@@ -102,7 +102,7 @@ export function showLocalProviders(root: HTMLElement, snap: LocalSnapshot, hooks
     : st.state === "auth" ? `<span class="cors-badge needs" style="background:#6b1f1a;color:#ffb4ac">key rejected</span>` : `<span class="cors-badge needs" style="background:#6b1f1a;color:#ffb4ac">error</span>`;
   root.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Providers">
     <h1>✦ LOCAL SERVER</h1>
-    <p class="lead">Keys live in the <code>.env</code> file next to where you started Simbox. They are read by the local Node server and never sent to this page.</p>
+    <p class="lead">Keys live in the <code>.env</code> file next to where you started Starbox. They are read by the local Node server and never sent to this page.</p>
     <div class="actions"><button class="primary" id="lp-close">Back to the fleet</button><button id="lp-demo">▶ Demo mode</button><button id="lp-live">📡 Live fleet</button></div>
     <div class="grid">${PROVIDERS.map((p) => {
       const st = snap.providers.find((x) => x.id === p.id);

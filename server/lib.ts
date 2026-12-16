@@ -4,10 +4,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ENV_SPECS, PROVIDER_ORDER } from "../src/envVars";
 import type { ProviderId, Unit } from "../src/types";
-import type { SimboxConfig } from "../src/config";
+import type { StarboxConfig, SimboxConfig } from "../src/config";
 import { ServerFleet, type FleetSnapshot, type ServerProviderStatus } from "./fleet";
 
-export type { FleetSnapshot, ServerProviderStatus, ProviderId, Unit, SimboxConfig };
+export type { FleetSnapshot, ServerProviderStatus, ProviderId, Unit, StarboxConfig, SimboxConfig };
 export { PROVIDER_ORDER, ENV_SPECS };
 
 /** One provider's key: a bare token, or an object with the token and the provider's extra settings (workspaceId, projectId, orgId, project). */
@@ -28,19 +28,19 @@ export interface FleetOptions {
 export const frontendDir = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 
 /**
- * The built index.html with `window.SIMBOX_CONFIG` injected (mode defaults to "embedded"). Pass `basePath` (e.g. "/admin/simbox") to also add a
+ * The built index.html with `window.STARBOX_CONFIG` injected (also aliased as `window.SIMBOX_CONFIG`) (mode defaults to "embedded"). Pass `basePath` (e.g. "/admin/simbox") to also add a
  * <base href> so assets and the default "./api" resolve under that path even when the page is opened without a trailing slash.
  */
-export function indexHtml(config: SimboxConfig & { basePath?: string } = {}): string {
+export function indexHtml(config: StarboxConfig & { basePath?: string } = {}): string {
   return injectConfig(readFileSync(join(frontendDir, "index.html"), "utf8"), config);
 }
 
 /** The same injection on any HTML string (useful when your app serves its own copy of the built index.html). */
-export function injectConfig(html: string, config: SimboxConfig & { basePath?: string } = {}): string {
+export function injectConfig(html: string, config: StarboxConfig & { basePath?: string } = {}): string {
   const { basePath, ...cfg } = config;
   const payload = JSON.stringify({ mode: "embedded", ...cfg }).replace(/</g, "\\u003c");
   const base = basePath ? `<base href="${basePath.replace(/\/+$/, "").replace(/[&"<>]/g, "")}/">` : "";
-  return html.replace("<head>", `<head>${base}<script>window.SIMBOX_CONFIG=${payload}</script>`);
+  return html.replace("<head>", `<head>${base}<script>window.STARBOX_CONFIG=window.SIMBOX_CONFIG=${payload}</script>`);
 }
 
 /** Normalises a keys object to the env-var shape the fleet code reads. */
