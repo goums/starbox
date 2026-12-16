@@ -49,6 +49,14 @@ export class DemoFleet {
     this.units.set(u.id, u);
     return u;
   }
+  /** Stops one running unit (the demo kill trigger); false when nothing is running. */
+  stopOne(): boolean {
+    const running = [...this.units.values()].filter(u => u.state === "running");
+    if (!running.length) return false;
+    const u = this.pick(running);
+    Object.assign(u, { state: "stopped", rawState: "stopped", command: undefined, stoppedAt: new Date().toISOString() });
+    return true;
+  }
   snapshot(): Unit[] { return [...this.units.values()].map((u) => ({ ...u, metadata: { ...u.metadata } })); }
   /** Random churn: one event per call. */
   tick(): Unit[] {
@@ -59,9 +67,9 @@ export class DemoFleet {
     else {
       const u = this.pick(all);
       if (u.state === "deploying") { u.state = "running"; u.rawState = "running"; u.command = this.pick(COMMANDS); }
-      else if (u.state === "running") { if (this.r() < 0.4) { u.state = "sleeping"; u.rawState = "sleeping"; u.command = undefined; } else u.command = this.pick(COMMANDS); }
+      else if (u.state === "running") { const roll = this.r(); if (roll < 0.08) { u.state = "stopped"; u.rawState = "stopped"; u.command = undefined; u.stoppedAt = new Date().toISOString(); } else if (roll < 0.4) { u.state = "sleeping"; u.rawState = "sleeping"; u.command = undefined; } else u.command = this.pick(COMMANDS); }
       else if (u.state === "sleeping") { u.state = "running"; u.rawState = "running"; u.command = this.pick(COMMANDS); }
-      else if (u.state === "error") { u.state = "stopped"; u.rawState = "stopped"; u.command = undefined; }
+      else if (u.state === "error") { u.state = "stopped"; u.rawState = "stopped"; u.command = undefined; u.stoppedAt = new Date().toISOString(); }
       else if (u.state === "stopped" && this.r() < 0.3) { this.units.delete(u.id); }
     }
     return this.snapshot();

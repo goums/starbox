@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
+  AdditiveBlending, BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage,
   Euler, Group, InstancedMesh, Material, Matrix4, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry,
   PlaneGeometry, Quaternion, Vector3,
 } from "three";
@@ -11,6 +11,8 @@ import type { Marker } from "./hud";
 const euler = new Euler(), pos = new Vector3(), quat = new Quaternion(), scale = new Vector3();
 const matrix = new Matrix4(), tone = new Color();
 const white = new Color(), drive = new Color("#68eeff"), hazard = new Color("#ff291c");
+const patrolPoint = { x: 0, z: 0, angle: 0 };
+const slag = new Color("#332b2c"), ash = new Color("#545262"), char = new Color("#080405");
 
 export interface Actor extends Marker {
   port: Base;
@@ -21,6 +23,7 @@ export interface Actor extends Marker {
   death: number;
   center: number;
   goal: number;
+  flight?: { x: number; y: number; z: number; heading: number; mix: number; flash: number; returning: boolean };
 }
 export function actor(unit: Unit, port: Base, slot: Slot, delay: number): Actor {
   const phase = random(hash(unit.id))() * tau;
@@ -67,17 +70,20 @@ export function createArmy() {
   const material = new MeshLambertMaterial({ vertexColors: true, side: DoubleSide });
   const glow = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
   material.onBeforeCompile = shader => {
-    shader.vertexShader = "varying float hologram;\n" + shader.vertexShader.replace("#include <color_vertex>", `
+    shader.vertexShader = "varying float hologram, fracture;\n" + shader.vertexShader.replace("#include <color_vertex>", `
       hologram = instanceColor.b;
+      fracture = instanceColor.g * (position.x + .36 * position.z + .27 * position.y);
       vec3 hull = color.rgb;
       float luma = dot(hull, vec3(.22,.71,.07));
-      vec3 cold = (.08 + luma*.28) * vec3(.4,.59,.86);
+      vec3 cold = (.039 + luma*.16) * vec3(.74,.76,.89) + hull*.076;
+      cold = mix(cold, vec3(.039,.018,.014), smoothstep(.04,.68,fracture));
       vec3 blueprint = (.25 + luma*.87) * vec3(.045,1.3,2.35);
       hull = mix(mix(hull,cold,instanceColor.g),blueprint,instanceColor.b);
       vColor = vec4(hull * instanceColor.r, 1.);
     `);
-    shader.fragmentShader = "varying float hologram;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
+    shader.fragmentShader = "varying float hologram, fracture;\n" + shader.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
+      if (fracture > .7 + .05*sin(fracture*18. + vViewPosition.y*16.)) discard;
       if (hologram > .5 && mod(gl_FragCoord.y, 5.) < 1.) discard;
     `);
   };
@@ -134,6 +140,11 @@ export function createArmy() {
   const spark = batch(new OctahedronGeometry(.5), basic, 384);
   const beam = batch(new CylinderGeometry(.5, .5, 1, 6), emissive, 64);
   const smoke = batch(new OctahedronGeometry(.5), new MeshLambertMaterial({ flatShading: true }), 96);
+  const debris = batch(new BoxGeometry(), new MeshLambertMaterial(), 128);
+  const scorch = batch(new PlaneGeometry().rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ map: maps[0], transparent: true, depthWrite: false, opacity: .92 }), 64);
+  const laser = batch(new CylinderGeometry(.5, .5, 1, 5),
+    new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false }), 16);
   const ships = new Map<ProviderId, ReturnType<typeof prepare>>();
   function prepare(id: ProviderId) {
     const detail = model(id);
@@ -146,40 +157,54 @@ export function createArmy() {
   function draw(a: Actor, dt: number, t: number, selected: boolean, hover: boolean, yaw: number) {
     if (!ships.has(a.unit.provider)) ships.set(a.unit.provider, prepare(a.unit.provider));
     const m = ships.get(a.unit.provider)!;
-    const p = a.phase, state = a.unit.state, { port, slot } = a;
+    const p = a.phase, state = a.unit.state, { port, flight } = a;
+    const slot = flight?.returning ? port.slots.get(a.unit.id) ?? a.slot : a.slot;
     const stopped = state === "stopped", asleep = state === "sleeping" || state === "stopping";
     const deploying = state === "deploying", running = state === "running", error = state === "error";
     const blend = 1 - Math.exp(-dt * 4.5);
     a.size += (a.goal - a.size) * blend;
-    const patrol = slot.spin ? berth(slot.turn + t * slot.spin, slot.distance) : null;
-    const bob = Math.sin(t * (stopped ? .31 : 1.79) + p);
+    const patrol = slot.spin && !stopped ? berth(slot.turn + t * slot.spin, slot.distance, patrolPoint) : null;
+    const bob = stopped ? 0 : Math.sin(t * 1.79 + p);
     const ease = a.age <= dt ? 1 : blend;
-    a.x += (port.x + (patrol ?? slot).x - a.x) * ease;
-    a.z += (port.z + (patrol ?? slot).z - a.z) * ease;
-    const heading = selected ? yaw + .57 : patrol?.angle ?? (slot.x < 0 ? .36 : -.36);
+    let tx = port.x + (patrol ?? slot).x, tz = port.z + (patrol ?? slot).z;
+    if (flight) {
+      tx += (flight.x - tx) * flight.mix;
+      tz += (flight.z - tz) * flight.mix;
+    }
+    a.x += (tx - a.x) * ease;
+    a.z += (tz - a.z) * ease;
+    const heading = flight && flight.mix > .03 ? flight.heading : selected ? yaw + .57 : patrol?.angle ?? (slot.x < 0 ? .36 : -.36);
     const diff = heading - a.angle;
     a.angle += Math.atan2(Math.sin(diff), Math.cos(diff)) * ease;
     const arrival = clamp(a.age / .48, 0, 1), departure = a.death;
     const warp = departure || 1 - arrival;
     const x = a.x, z = a.z, s = a.size * (1 - warp ** 2) * (selected ? 1 : .94);
-    const y = patrol ? 1.48 + bob * .2 : running ? .32 + bob * .08 : .15 + bob * .024;
+    let y = stopped ? .23 * s : patrol ? 1.48 + bob * .2 : running ? .32 + bob * .08 : .15 + bob * .024;
+    if (flight) y += (flight.y - y) * flight.mix;
     const height = m.height * s;
     a.center = y + height * .48; a.altitude = y + height;
-    const tilt = patrol ? .13 + .092 * bob : .018 * bob;
-    const pitch = patrol ? .064 * bob : 0;
+    const tilt = stopped ? -.37 : patrol || flight ? .13 + .092 * bob : .018 * bob;
+    const pitch = stopped ? .17 : patrol ? .064 * bob : 0;
     const flicker = .76 + .21 * Math.sin(29 * t + p) + .08 * Math.sin(63 * t);
     const pulse = .57 + .42 * Math.sin(6 * t + p);
-    const brightness = deploying ? flicker : asleep ? .67 : 1;
+    const brightness = (deploying ? flicker : asleep ? .67 : 1) + (flight?.flash ?? 0) * 4;
     const hull = tone.setRGB(brightness, Number(stopped), Number(deploying));
     const depth = s * (1 + 3.16 * warp);
     m.body.add(hull, x, y, z, s, s, depth, pitch, a.angle, tilt);
     const turn = stopped || asleep ? 0 : m.orbit ? t * 1.16 + p : Math.sin(2.1 * t + p) * .052;
-    m.moving.add(hull, x, y, z, s, s, depth, pitch, a.angle + turn, tilt);
+    if (!stopped || a.unit.provider !== "boat") m.moving.add(hull, x, y, z, s, s, depth, pitch, a.angle + turn, tilt);
     if (m.glow && !stopped) {
       const power = asleep ? .16 + .1 * bob : deploying ? 3.8 * flicker : error ? 6 * pulse : 3.6;
       m.glow.add(tone.setRGB(power, Number(error), 0), x, y, z, s, s, depth, pitch, a.angle, tilt);
     }
-    if (!patrol) parking.add(white, x, .055, z, s * 2.8);
+    if (stopped) {
+      scorch.add(char, x, .065, z, s * 3.42);
+      for (let i = 0; i < 5; i++) {
+        const angle = p + i * 2.41, r = s * (1.02 + .09 * (i % 3)), w = s * (.098 + i * .023);
+        debris.add(i % 2 ? ash : slag, x + r * Math.sin(angle), .11 + w * .4, z + r * Math.cos(angle),
+          w * 1.37, w * .74, w, i, angle, p);
+      }
+    } else if (!patrol && !flight) parking.add(white, x, .055, z, s * 2.8);
     if (selected || hover) selection.add(selected ? drive : white, x, y - .02, z, s * (3.31 + bob * .09));
     if (warp > 0) {
       const flash = Math.sin(warp * Math.PI);
@@ -188,8 +213,8 @@ export function createArmy() {
       halo.add(tone.copy(drive).multiplyScalar(flash * 4), x, a.center, z, a.size * 3, 1, flash * 12, 0, a.angle);
       spark.add(white, x, a.center, z, s * .66 * flash, s * .66 * flash, flash * 7, 0, a.angle);
     }
-    if (stopped || asleep) return;
-    if (running) {
+    if (stopped || asleep && !flight) return;
+    if (running || flight) {
       const rear = s * 1.34;
       const dx = Math.sin(a.angle), dz = Math.cos(a.angle);
       halo.add(tone.copy(m.accent).multiplyScalar(.64), x - rear * dx, y + s * .39, z - rear * dz,
@@ -218,8 +243,9 @@ export function createArmy() {
   }
   return {
     group,
+    fx: { halo, portal, spark, smoke, debris, scorch, laser },
     update(actors: Map<string, Actor>, dt: number, t: number, selected: string | null, hover: string | null,
-           shown: (u: Unit) => boolean, yaw: number) {
+           shown: (u: Unit) => boolean, yaw: number, drawCombat: () => void) {
       for (const batch of batches) batch.start();
       for (const a of actors.values()) {
         const id = a.unit.id;
@@ -229,6 +255,7 @@ export function createArmy() {
         a.visible = a.age >= 0 && !a.death && shown(a.unit);
         if (a.visible || a.death && shown(a.unit)) draw(a, dt, t, selected === id, hover === id, yaw);
       }
+      drawCombat();
       for (const batch of batches) batch.finish();
     },
     dispose() {

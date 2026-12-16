@@ -1,6 +1,6 @@
 # ✦ Starbox
 
-Every sandbox/VM you have running, across 15 sandbox providers, as ships in a 3D real-time-strategy space scene inspired by classic space-platform maps: each project is a command station on a metal deck platform, platforms are joined by bridges, every sandbox is a ship parked or flying around its base, and unassigned sandboxes sit on a damaged salvage platform. A fixed-angle RTS camera and a bottom console (sector map, selection portrait and info, command card) round it out. All art is original.
+Every sandbox/VM you have running, across 15 sandbox providers, as ships in a 3D real-time-strategy space scene inspired by classic space-platform maps: each provider is a faction with its own town on a metal deck platform in its brand colours, neighbouring towns are joined by bridges, every sandbox is a ship parked or flying around its faction's town, and a town grows with its count of running VMs (an empty faction is a small outpost). Neighbouring factions skirmish from time to time, and a sandbox that stops is shot down by a neighbour and left as a wreck. A fixed-angle RTS camera and a bottom console (sector map, selection portrait and info, command card) round it out. All art is original.
 
 ![Starbox space fleet](docs/overview.jpg)
 
@@ -8,7 +8,7 @@ Each provider flies its own original ship, drawn to evoke the brand (palette, ma
 
 ![The 15 provider ships](docs/ships.jpg)
 
-**Hosted:** https://goums.github.io/starbox/ (path `/simbox/` until the rename is live). It opens on the two live ci-router feeds, staging (`https://feed.stg.ci-router.com/feed.json`) and production (`https://feed.ci-router.com/feed.json`, shown as "offline · coming soon" until its release ships), each in its own labelled sector with the HUD split per feed. They are set in the Pages workflow via the `STARBOX_FEEDS` repository variable (`name=url,name=url`) or its built-in default; the built-in Demo and any other feed can be added from the Feeds dialog.
+**Hosted:** https://goums.github.io/starbox/ (path `/simbox/` until the rename is live). It opens on the two ci-router feeds, staging (`https://feed.stg.ci-router.com/feed.json`) and production (`https://feed.ci-router.com/feed.json`, not live until its release ships); every feed is merged into one fleet, and a feed that is offline contributes nothing (its status is in the Feeds dialog). They are set in the Pages workflow via the `STARBOX_FEEDS` repository variable (`name=url,name=url`) or its built-in default; the built-in Demo and any other feed can be added from the Feeds dialog.
 
 ## Architecture: producer and feeds
 
@@ -19,7 +19,7 @@ providers' list APIs -> producer (keys, in memory) -> GET /feed.json -> Starbox 
 ```
 
 - The **producer** (`starbox feed`, a Node process or the Docker image in this repo) holds the provider keys, polls the providers' *list* endpoints through a hard-coded read-only allowlist and publishes ONE anonymous snapshot, `sandbox-activity-feed/v1`: opaque unit ids, state, size, zone label and rounded timestamps; no names, hosts, IPs, metadata, raw errors or account ids. Spec, security model, env contract and deployment notes: [`FEED.md`](FEED.md).
-- **Starbox** (this frontend) only reads feeds. It has no provider code and no key fields. Feeds come from a build-time seed (`VITE_STARBOX_FEEDS`), a runtime `STARBOX_CONFIG.feeds` list, `?feed=<url>` (asks for confirmation) and the Feeds dialog (stored in `localStorage`); several feeds merge into one sector. The built-in **Demo** feed needs nothing.
+- **Starbox** (this frontend) only reads feeds. It has no provider code and no key fields. Feeds come from a build-time seed (`VITE_STARBOX_FEEDS`), a runtime `STARBOX_CONFIG.feeds` list, `?feed=<url>` (asks for confirmation) and the Feeds dialog (stored in `localStorage`); every enabled feed is merged into one fleet. The built-in **Demo** feed needs nothing.
 
 ## Quick start (local, 2 steps)
 
@@ -45,7 +45,7 @@ Starbox was called Simbox. Everything old keeps working: the `simbox` bin is an 
 
 ## Zones: what the labels mean
 
-Each platform is a **zone**: the project key Starbox derives for every sandbox. Providers have no common "project" concept, so each adapter picks the best field it has, and the zone label shows where it came from, e.g. `Munito · env`, `Orble · project`, `Lizard · template` (a zone fed by several providers shows the main source plus `+N`). Click a zone label for the full name and every provider field behind it; long ids are shortened to a prefix plus the last 6 characters, and the full value is in the tooltip.
+Zones are secondary information: the project key Starbox derives for every sandbox is shown in the selection panel (and per faction in the town panel), not on the map. Providers have no common "project" concept, so each adapter picks the best field it has, and the zone label shows where it came from, e.g. `Munito · env`, `Orble · project`, `Lizard · template` (a zone fed by several providers shows the main source plus `+N`). Click a zone label for the full name and every provider field behind it; long ids are shortened to a prefix plus the last 6 characters, and the full value is in the tooltip.
 
 | Provider | Zone comes from (first match wins) |
 |---|---|
@@ -152,7 +152,8 @@ To build your own copy of the frontend: `STARBOX_BASE=/admin/starbox/ VITE_STARB
 - One unit model per provider (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…), scaled by vCPU/RAM.
 - Click a unit: a voice line (Web Speech API, per-provider pitch/rate, state-aware lines) and the console shows its portrait, provider, id, size, state, uptime, region and metadata. Hotkeys: F focus, N next base, I cycle idle units, H reset camera, R refresh, T stopped toggle, K providers, M mute, ? help; WASD/drag pan, wheel zoom, Q/E rotate.
 - Bubbles for sleeping / deploying / running (and the current command when a provider exposes it; none of the 15 list APIs do today).
-- Units grouped into **bases** by project (label, metadata, repo or shared name prefix); the rest gather in the Unassigned debris field.
+- Units grouped into **faction towns** by provider (15 fixed territories on a hex-offset grid, neighbours skirmish); a town's tier (outpost, camp, village, town, city, capital) follows its running-VM count, and the zone/project is secondary info in the panels.
+- **Faction fights**: a random skirmish every 20 to 40 seconds between neighbouring factions (nothing changes in the fleet), and a ship of a neighbouring faction shoots down a sandbox when it stops, leaving a wreck. At most 2 at a time, sounds follow the mute button, toggle in Settings (S), with buttons to start a skirmish or stop a demo sandbox.
 - Polling refresh; units spawn and despawn with animations. Demo mode (button in the UI, or `?demo=1`) works without any key.
 
 ![Selecting a unit](docs/unit-panel.jpg)

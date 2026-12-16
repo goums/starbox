@@ -28,7 +28,7 @@ export function feedsDialog(feeds: Feeds, embedded: boolean) {
   dialog.setAttribute("aria-labelledby", "feeds-title");
   dialog.innerHTML = `<form method="dialog"><button aria-label="Close feeds">×</button></form>
     <h2 id="feeds-title">Feeds</h2>
-    <p>Each feed shows an anonymous snapshot of a sandbox fleet in its own sector.</p>
+    <p>All enabled feeds are merged into one fleet. A feed that is offline contributes nothing.</p>
     <div id="feed-list"></div>
     ${embedded ? "" : `<form id="feed-add">
       <h3>Add a feed</h3>

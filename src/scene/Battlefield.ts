@@ -3,19 +3,20 @@ import {
   Vector3, WebGLRenderer,
 } from "three";
 import type { ProviderId, Unit } from "../types";
-import { sectorKey } from "../zones";
-import type { Battlefield, BattlefieldOptions } from "./Battlefield.contract";
+import type { FactionField } from "../factions";
+import type { BattlefieldOptions } from "./Battlefield.contract";
 import { actor, type Actor, createArmy } from "./army";
 import { backdrop } from "./backdrop";
 import { createCamera } from "./camera";
+import { createCombat } from "./combat";
 import { createHud } from "./hud";
 import { corner, layout, tier } from "./layout";
-import { sector } from "./space";
+import { createSpace } from "./space";
 import { postfx } from "./postfx";
 
 export type { Battlefield, BattlefieldOptions } from "./Battlefield.contract";
 
-export function createBattlefield(opts: BattlefieldOptions): Battlefield {
+export function createBattlefield(opts: BattlefieldOptions): FactionField {
   const { container } = opts;
   const renderer = new WebGLRenderer({ powerPreference: "high-performance" });
   const canvas = renderer.domElement;
@@ -32,10 +33,11 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
   const army = createArmy();
   scene.add(army.group);
   const actors = new Map<string, Actor>();
-  let map = layout([]), space: ReturnType<typeof sector> | undefined, signature = "";
+  let map = layout([]), space: ReturnType<typeof createSpace> | undefined, signature = "";
   let filter: Set<ProviderId> | null = null;
   let selected: string | null = null, hover: string | null = null;
   const shown = (u: Unit) => !filter || filter.has(u.provider);
+  const combat = createCombat(actors, shown, army.fx);
   const sphere = new Sphere(), hit = new Vector3();
   function setHover(a?: Actor) {
     const id = a?.unit.id ?? null;
@@ -62,7 +64,7 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
         for (const b of map.bases) {
           const dx = Math.abs(hit.x - b.x), dz = Math.abs(hit.z - b.z);
           if (dx < b.halfWidth && dz < b.radius && dx + dz < b.halfWidth + b.radius * (1 - corner)) {
-            focus(b.key || "Unassigned"); break;
+            focus(b.key); break;
           }
         }
       }
@@ -82,18 +84,16 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
       rig.track(a, Math.max(10, 11.8 * a.size / Math.min(1, rig.camera.aspect * 1.3)));
       return;
     }
-    const base = map.bases.find(b => (b.key || "Unassigned") === id);
-    const cluster = map.sectors.find(s => sectorKey(s.name) === id);
-    const target = cluster ? { x: cluster.x, z: cluster.z, halfWidth: cluster.width, radius: cluster.depth + 6 } : base;
+    const target = map.bases.find(b => b.key === id);
     if (target) {
       const side = Math.abs(Math.sin(rig.yaw)), front = Math.abs(Math.cos(rig.yaw));
       const z = front * target.radius + side * target.halfWidth, x = front * target.halfWidth + side * target.radius;
-      rig.moveTo(target, Math.max((cluster ? 4 : 4.65) * z, 4.9 * x / rig.camera.aspect + .6 * z));
+      rig.moveTo(target, Math.max(4.65 * z, 4.9 * x / rig.camera.aspect + .6 * z));
     }
   }
   function resize() {
     const w = Math.max(container.clientWidth, 1), h = Math.max(container.clientHeight, 1);
-    const reflow = (rig.camera.aspect < 1) !== (w < h) && map.sectors.length > 1;
+    const reflow = (rig.camera.aspect < 1) !== (w < h) && !!space;
     effects.resize(w, h);
     rig.resize(w, h); hud.resize(w, h);
     if (reflow) setUnits(map.bases.flatMap(b => b.members));
@@ -102,20 +102,20 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
   observer.observe(container);
   resize();
   function setUnits(units: Unit[]) {
-    const first = !map.bases.length;
+    const first = !space;
     const nextMap = layout(units, rig.camera.aspect < 1);
     const next = JSON.stringify(nextMap.bases.map(b => [b.key, b.x, b.z, b.radius, b.color, b.scale]));
     if (next !== signature) {
       signature = next;
-      if (space) { scene.remove(space.group); space.dispose(); }
-      space = sector(nextMap, map);
+      if (space) space.setMap(nextMap);
+      else { space = createSpace(nextMap); scene.add(space.group); }
       map = nextMap;
-      scene.add(space.group);
       rig.fit(map, first);
     } else {
       map.bases.forEach((base, i) => {
         base.members = nextMap.bases[i].members;
         base.slots = nextMap.bases[i].slots;
+        base.running = nextMap.bases[i].running;
       });
     }
     const alive = new Set<string>();
@@ -125,7 +125,8 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
         const slot = base.slots.get(u.id)!;
         const a = actors.get(u.id);
         if (a) {
-          a.port = base; a.slot = slot; a.unit = u; a.goal = tier(u); a.death = 0;
+          if (!a.flight) a.slot = slot;
+          a.port = base; a.unit = u; a.goal = tier(u); a.death = 0;
         } else actors.set(u.id, actor(u, base, slot, first ? .91 * index++ / units.length : 0));
         alive.add(u.id);
       }
@@ -134,6 +135,7 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
     if (selected && !alive.has(selected)) selected = null;
     if (hover && !alive.has(hover)) setHover();
     hud.setBases(map, shown);
+    combat.check();
   }
   let frame = 0, last = 0, t = 0;
   const stats = { frames: 0, cpu: 0, submit: 0, calls: 0, triangles: 0, quality: 0 };
@@ -145,7 +147,8 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
     last = ms; t += dt;
     if (!space) setUnits([]);
     space!.update(t, dt);
-    army.update(actors, dt, t, selected, hover, shown, rig.yaw);
+    combat.update(dt);
+    army.update(actors, dt, t, selected, hover, shown, rig.yaw, combat.draw);
     const distance = rig.update(dt);
     sky.update(t, rig.x, rig.z, rig.yaw, rig.camera.aspect, effects.level);
     hud.update(map.bases, actors, distance, selected, hover, rig.worldPoint, t);
@@ -161,14 +164,16 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
   function visibility() {
     cancelAnimationFrame(frame); last = 0;
     if (!document.hidden) frame = requestAnimationFrame(render);
+    else combat.check(true);
   }
   document.addEventListener("visibilitychange", visibility);
   visibility();
   return {
-    setUnits, focus,
+    setUnits, focus, playCombat: combat.play,
     select(id) { selected = id; },
     setProviderFilter(visible) {
       filter = visible;
+      combat.check();
       if (hover && !shown(actors.get(hover)!.unit)) setHover();
       hud.setBases(map, shown);
     },
@@ -176,7 +181,7 @@ export function createBattlefield(opts: BattlefieldOptions): Battlefield {
       cancelAnimationFrame(frame);
       document.removeEventListener("visibilitychange", visibility);
       observer.disconnect();
-      rig.dispose(); hud.dispose(); army.dispose(); space?.dispose(); sky.dispose(); effects.dispose();
+      combat.dispose(); rig.dispose(); hud.dispose(); army.dispose(); space?.dispose(); sky.dispose(); effects.dispose();
       renderer.dispose(); canvas.remove();
     },
   };

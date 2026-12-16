@@ -6,7 +6,8 @@ import { DemoFleet } from "../src/demo";
 import { statusText } from "../src/onboarding";
 import { layout } from "../src/scene/layout";
 import { purgeLegacySettings } from "../src/store";
-import { baseKey, zoneSubtitle } from "../src/zones";
+import { zoneSubtitle } from "../src/zones";
+import { FACTIONS } from "../src/factions";
 
 function document() {
   const ids = "boat munito briq instabox luxor agents37 runcloud lizard celesto superserve orble depot styne".split(" ");
@@ -82,25 +83,21 @@ test("13 and 15 provider feeds resolve units by each feed's own dictionary, incl
   for (const id of ["archil", "avrea"]) assert.ok(demo.some(u => u.provider === id && u.state !== "stopped"));
 });
 
-test("multiple feeds separate labels and ids without mutating single-feed units", () => {
+test("every feed merges into one fleet: no sectors or labels, unique ids, fair cap per provider", () => {
   const a = parseFeed(document(), "a"), b = parseFeed(document(), "b");
-  const groups = [{ name: "East", units: a.units }, { name: "West", units: b.units }];
-  const units = mergeFeeds(groups);
-  assert.deepEqual(units.map(u => [u.sector, u.project]), [["East", "production"], ["East", undefined], ["West", "production"], ["West", undefined]]);
-  assert.equal(new Set(units.map(baseKey)).size, 4);
-  const map = layout(units);
-  assert.deepEqual(map.sectors.map(s => s.name), ["East", "West"]);
-  assert.deepEqual(map.bases.map(b => b.zone), ["production", "", "production", ""]);
-  assert.ok(map.sectors[0].x + map.sectors[0].width < map.sectors[1].x - map.sectors[1].width);
-  const stacked = layout(units, true).sectors;
-  assert.ok(stacked[0].z + stacked[0].depth < stacked[1].z - stacked[1].depth);
-  assert.ok(map.roads.every(([a, b]) => map.sectors.some(s => s.bases.includes(a) && s.bases.includes(b))));
-  assert.deepEqual(limitFleet(units, 2).map(u => u.sector), ["East", "West"]);
+  const units = mergeFeeds([a.units, b.units]);
+  assert.equal(units.length, 4);
   assert.equal(new Set(units.map(u => u.id)).size, 4);
-  assert.equal(mergeFeeds(groups.slice(0, 1))[0].project, "production");
-  const single = layout(mergeFeeds(groups.slice(0, 1)));
-  assert.deepEqual(single.sectors, []);
-  assert.deepEqual(single.bases.map(b => b.key), ["production", ""]);
+  assert.ok(units.every(u => !("sector" in u)));
+  assert.deepEqual(mergeFeeds([a.units]), a.units);
+  assert.deepEqual(mergeFeeds([]), []);
+  const map = layout(units);
+  assert.equal(map.bases.length, 15);
+  assert.deepEqual(map.bases.map(b => b.key), FACTIONS);
+  assert.equal(map.bases.find(b => b.key === "munito")!.members.length, 4);
+  assert.deepEqual(limitFleet(units, 2).map(u => u.provider), ["munito", "munito"]);
+  const mixed = [...units, ...parseFeed(document(), "c").units.map(u => ({ ...u, provider: "boat" as const, id: `boat:${u.id}` }))];
+  assert.deepEqual(limitFleet(mixed, 4).map(u => u.provider).sort(), ["boat", "boat", "munito", "munito"]);
   b.providers[1].status = "auth";
   assert.deepEqual(providerTotals([a, b]).get("munito"), { ...a.providers[1], live: 2, recent: 2, status: "auth" });
 });

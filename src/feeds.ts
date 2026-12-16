@@ -2,7 +2,6 @@ import { DemoFleet } from "./demo";
 import { parseFeed, type Feed } from "./feed";
 import { fetchLocal } from "./local";
 import type { Unit } from "./types";
-import type { SectorUnit } from "./zones";
 
 const STORAGE = "starbox:feeds";
 const MIN_POLL = 15_000;
@@ -48,17 +47,15 @@ export function configuredFeeds(env: string, runtime?: unknown) {
   return [...sources.values()];
 }
 
-export function mergeFeeds(sources: { name: string; units: Unit[] }[]): SectorUnit[] {
-  if (sources.length < 2) return sources[0]?.units ?? [];
-  return sources.flatMap(({ name, units }) => units.map(u => ({ ...u, sector: name })));
-}
+export const mergeFeeds = (lists: Unit[][]): Unit[] => lists.flat();
 
-export function limitFleet(units: SectorUnit[], limit: number) {
+/** Caps the drawn fleet while keeping every provider's share fair: the smallest fleets keep everything, the largest share what is left. */
+export function limitFleet(units: Unit[], limit: number) {
   if (units.length <= limit) return units;
-  const groups = new Map<string | undefined, SectorUnit[]>();
+  const groups = new Map<string, Unit[]>();
   for (const u of units) {
-    if (!groups.has(u.sector)) groups.set(u.sector, []);
-    groups.get(u.sector)!.push(u);
+    if (!groups.has(u.provider)) groups.set(u.provider, []);
+    groups.get(u.provider)!.push(u);
   }
   const sorted = [...groups.values()].sort((a, b) => a.length - b.length);
   let remaining = limit;
@@ -183,10 +180,11 @@ export class Feeds {
   get active() { return this.sources.filter(s => s.enabled); }
   get snapshots() { return this.active.flatMap(s => s.data ? [s.data] : []); }
   units() {
-    const groups = this.active.map(s => ({ name: s.name, units: s.data?.units ?? [] }));
-    if (this.demoEnabled) groups.push({ name: "Demo", units: this.demo.snapshot() });
-    return mergeFeeds(groups);
+    const lists = this.active.map(s => s.data?.units ?? []);
+    if (this.demoEnabled) lists.push(this.demo.snapshot());
+    return mergeFeeds(lists);
   }
+  stopDemoUnit() { return this.demoEnabled && this.demo.stopOne() ? (this.options.onChange(), true) : false; }
 
   poll() {
     const now = Date.now();

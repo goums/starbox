@@ -1,5 +1,6 @@
-import type { Unit } from "../types";
-import { baseKey, type SectorUnit } from "../zones";
+import type { ProviderId, Unit } from "../types";
+import { borders, FACTION_GRID, FACTIONS, townTier } from "../factions";
+import { brands } from "./brand";
 
 export { colors } from "./brand";
 export const tau = Math.PI * 2;
@@ -20,8 +21,13 @@ export function tier(u: Unit) {
 export interface Point { x: number; z: number }
 export interface Slot extends Point { turn: number; distance: number; spin: number }
 export interface Base extends Point {
-  key: string;
-  zone: string;
+  /** The faction's provider id. */
+  key: ProviderId;
+  provider: ProviderId;
+  /** Running VMs of this faction. */
+  running: number;
+  /** Town tier from the running count: 0 outpost .. 5 capital (see townTier). */
+  tier: number;
   color: string;
   radius: number;
   halfWidth: number;
@@ -32,9 +38,6 @@ export interface Base extends Point {
 
 export const deckAspect = 1.55;
 export const corner = .48;
-const palette = ["#44dcff", "#ac93ff", "#55ecac", "#ff8b57", "#ff6db1", "#68a4ff", "#f6c951", "#42e4d4"];
-const flags = ["#78e7ff", "#83b9ff", "#ffa782", "#71ebc3", "#ff9bcf", "#c7a4ff", "#ffda83"];
-export const sectorColor = (name: string) => flags[hash(name) % flags.length];
 
 export function outline(w: number, h: number, cut: number): [number, number][] {
   return [[-w + cut, -h], [w - cut, -h], [w, -h + cut], [w, h - cut],
@@ -46,20 +49,25 @@ const edges = route.map(([x, z], i) => {
   return { x, z, dx: a - x, dz: b - z, length: Math.hypot(a - x, b - z) };
 });
 const perimeter = edges.reduce((n, edge) => n + edge.length, 0);
-export function berth(turn: number, distance: number) {
+export function berth(turn: number, distance: number, result = { x: 0, z: 0, angle: 0 }) {
   let step = (turn % 1) * perimeter;
   for (const e of edges) {
     if (step <= e.length) {
-      return { x: (e.x + e.dx * step / e.length) * distance, z: (e.z + e.dz * step / e.length) * distance,
-        angle: Math.atan2(e.dx, e.dz) };
+      result.x = (e.x + e.dx * step / e.length) * distance;
+      result.z = (e.z + e.dz * step / e.length) * distance;
+      result.angle = Math.atan2(e.dx, e.dz);
+      return result;
     }
     step -= e.length;
   }
-  return { x: 0, z: 0, angle: 0 };
+  result.x = result.z = result.angle = 0;
+  return result;
 }
-function station(key: string, members: Unit[]): Base {
+function station(provider: ProviderId, members: Unit[]): Base {
   const slots = new Map<string, Slot>();
-  const scale = 1 + .08 * Math.min(3, Math.floor(Math.sqrt(members.length) / 1.8));
+  const running = members.filter(u => u.state === "running").length;
+  const level = townTier(running);
+  const scale = [.62, .8, .92, 1.04, 1.16, 1.3][level];
   const parked: Unit[] = [], patrol: Unit[] = [];
   for (const u of members) {
     (u.state === "running" && !u.command ? patrol : parked).push(u);
@@ -67,7 +75,7 @@ function station(key: string, members: Unit[]): Base {
   const priority = (u: Unit) => u.state === "stopped" ? 2 : u.state === "sleeping" ? 1 : 0;
   let radius = 3.32 * scale, patrolEdge = 0;
   for (const list of [parked, patrol]) {
-    list.sort((a, b) => priority(a) - priority(b) || a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id));
+    list.sort((a, b) => priority(a) - priority(b) || a.id.localeCompare(b.id));
     const moving = list === patrol;
     if (moving && list.length) radius += .27;
     const size = (u: Unit) => tier(u) + .19;
@@ -99,88 +107,38 @@ function station(key: string, members: Unit[]): Base {
       else radius = distance + extent;
     }
   }
-  radius = Math.max(7, Math.ceil(Math.max(radius + .82, patrolEdge)));
-  const zone = members[0].project?.trim() || "";
-  return { key, zone, x: 0, z: 0, radius, halfWidth: radius * deckAspect, scale,
-    color: zone ? palette[hash(key) % palette.length] : "#ff9b44", slots, members };
+  radius = Math.max([5.2, 7, 7.6, 8.6, 10, 11.5][level], Math.ceil(Math.max(radius + .82, patrolEdge)));
+  return { key: provider, provider, x: 0, z: 0, radius, halfWidth: radius * deckAspect, scale, running, tier: level,
+    color: brands[provider].chip, slots, members };
 }
 
-function cluster(units: SectorUnit[]) {
-  const groups = new Map<string, Unit[]>();
-  for (const u of units) {
-    const key = baseKey(u);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(u);
-  }
-  const bases = [...groups].map(([key, members]) => station(key, members))
-    .sort((a, b) => !a.zone ? 1 : !b.zone ? -1 : a.zone.localeCompare(b.zone));
-  const taken = new Set<string>();
-  for (const base of bases) {
-    if (taken.size === palette.length) taken.clear();
-    while (taken.has(base.color)) base.color = palette[(palette.indexOf(base.color) + 1) % palette.length];
-    taken.add(base.color);
-  }
-  const n = bases.length;
-  const rows = Math.max(1, Math.round(Math.sqrt(n) * (units[0]?.sector ? 1.2 : 1)));
-  const spans: Base[][] = [];
-  let start = 0, z = 0;
-  for (let row = 0; row < rows; row++) {
-    const end = Math.round(n * (row + 1) / rows);
-    const span = bases.slice(start, end);
-    spans.push(span);
-    start = end;
-    const h = Math.max(0, ...span.map(b => b.radius));
-    let x = -span.reduce((sum, b) => sum + b.halfWidth + 3.25, 0);
+function cluster(units: Unit[], portrait: boolean) {
+  const groups = new Map<ProviderId, Unit[]>(FACTIONS.map(id => [id, []]));
+  for (const u of units) groups.get(u.provider)?.push(u);
+  const bases = new Map(FACTIONS.map(id => [id, station(id, groups.get(id)!)]));
+  const grid = portrait ? FACTION_GRID[0].map((_, c) => FACTION_GRID.map(row => row[c])) : FACTION_GRID;
+  const spans = grid.map(row => row.map(id => bases.get(id)!));
+  const gap = 6.5;
+  let z = 0;
+  spans.forEach((span, row) => {
+    const h = Math.max(...span.map(b => b.radius));
+    let x = -span.reduce((sum, b) => sum + b.halfWidth + gap / 2, 0);
     for (const b of span) {
-      b.x = x + b.halfWidth + 3.25 + (rows > 1 ? (row % 2 ? 1 : -1) * h * .32 : 0);
-      b.z = z + h + (n === 1 ? 0 : Math.sin(hash(b.key) * 7) * .87);
-      x += b.halfWidth * 2 + 6.5;
+      b.x = x + b.halfWidth + gap / 2 + (row % 2 ? 1 : -1) * h * .32;
+      b.z = z + h + Math.sin(hash(b.key) * 7) * .87;
+      x += b.halfWidth * 2 + gap;
     }
     z += h * 2 + 6;
-  }
-  for (const b of bases) b.z -= (z - 6) / 2;
-  const roads: [Base, Base][] = [];
-  spans.forEach((span, r) => span.forEach((b, i) => {
-    if (i) roads.push([span[i - 1], b]);
-    if (r && (i % 2 === 0 || span.length < 3)) {
-      const above = spans[r - 1].slice().sort((a, c) => Math.abs(a.x - b.x) - Math.abs(c.x - b.x));
-      roads.push([above[0], b]);
-    }
-  }));
-  const width = Math.max(9, ...bases.map(b => Math.abs(b.x) + b.halfWidth));
-  const depth = Math.max(8, ...bases.map(b => Math.abs(b.z) + b.radius));
-  return { bases, width, depth, roads };
+  });
+  const all = [...bases.values()];
+  for (const b of all) b.z -= (z - 6) / 2;
+  const roads = borders.map(([a, b]) => [bases.get(a)!, bases.get(b)!] as [Base, Base]);
+  const width = Math.max(9, ...all.map(b => Math.abs(b.x) + b.halfWidth));
+  const depth = Math.max(8, ...all.map(b => Math.abs(b.z) + b.radius));
+  return { bases: FACTIONS.map(id => bases.get(id)!), width, depth, roads };
 }
 
-export function layout(units: SectorUnit[], portrait = false) {
-  const groups = new Map<string, SectorUnit[]>();
-  for (const u of units) {
-    if (!u.sector) continue;
-    if (!groups.has(u.sector)) groups.set(u.sector, []);
-    groups.get(u.sector)!.push(u);
-  }
-  const sectors = [...groups].map(([name, members]) => ({ name, x: 0, z: 0, ...cluster(members) }));
-  if (!sectors.length) return { ...cluster(units), sectors };
-  const columns = portrait ? Math.floor(Math.sqrt(sectors.length)) : Math.ceil(Math.sqrt(sectors.length));
-  const gap = 14, header = 12, rowGap = 9;
-  let width = 0, depth = 0;
-  for (let i = 0; i < sectors.length; i += columns) {
-    const row = sectors.slice(i, i + columns);
-    const rowDepth = Math.max(...row.map(s => s.depth));
-    let x = -row.reduce((sum, s) => sum + s.width, (row.length - 1) * gap / 2);
-    width = Math.max(width, -x);
-    for (const s of row) {
-      s.x = x + s.width;
-      s.z = depth + rowDepth + header;
-      x += 2 * s.width + gap;
-    }
-    depth += rowDepth * 2 + header + rowGap;
-  }
-  depth = (depth - rowGap) / 2;
-  for (const s of sectors) {
-    s.z -= depth;
-    for (const b of s.bases) { b.x += s.x; b.z += s.z; }
-  }
-  return { bases: sectors.flatMap(s => s.bases), roads: sectors.flatMap(s => s.roads), width, depth, sectors };
+export function layout(units: Unit[], portrait = false) {
+  return cluster(units, portrait);
 }
 export type Layout = ReturnType<typeof layout>;

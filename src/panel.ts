@@ -4,7 +4,8 @@ import type { ProviderId, Unit, UnitState } from "./types";
 import type { ProviderStatus } from "./feed";
 import { providerDescription } from "./onboarding";
 import { portrait } from "./ui/portrait";
-import { sourceLabel, zoneSources, type SectorUnit } from "./zones";
+import { shortZone, sourceLabel } from "./zones";
+import { TOWN_NAMES, townTier } from "./factions";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
@@ -18,12 +19,12 @@ export function uptime(iso?: string, until?: string): string {
 
 const states: UnitState[] = ["running", "deploying", "sleeping", "error", "stopping", "stopped"];
 
-export function renderSummary(el: HTMLElement, units: Unit[], health: Map<ProviderId, ProviderStatus>, drawn: number, sector: string | null) {
+export function renderSummary(el: HTMLElement, units: Unit[], health: Map<ProviderId, ProviderStatus>, drawn: number) {
   el.className = "bay summary";
   const counts = states.map(state => ({ state, n: units.filter(u => u.state === state).length }));
   const providers = PROVIDERS.map(p => ({ p, n: units.filter(u => u.provider === p.id).length })).filter(({ n }) => n);
   el.innerHTML = `<div class="rollup">
-    <h2><i></i>Fleet status <span>${sector ? `${esc(sector)} · ` : ""}${units.length} units${drawn < units.length ? ` · ${drawn} drawn` : ""}</span></h2>
+    <h2><i></i>Fleet status <span>${units.length} units${drawn < units.length ? ` · ${drawn} drawn` : ""}</span></h2>
     <div class="meter">${counts.map(({ state, n }) => `<i class="${state}" style="flex:${n}"></i>`).join("")}</div>
     <div class="states">${counts.map(({ state, n }) => `<div class="${state}"><i></i>${state}<b>${n}</b></div>`).join("")}</div>
   </div>
@@ -46,11 +47,10 @@ function details(u: Unit, facts: [string, string][]) {
   dialog.showModal();
 }
 
-export function renderPanel(el: HTMLElement, u: SectorUnit, onClose: () => void, onFocus: (id: string) => void) {
+export function renderPanel(el: HTMLElement, u: Unit, onClose: () => void, onFocus: (id: string) => void) {
   const p = BY_ID[u.provider];
   const size = [u.vcpu && `${u.vcpu} vCPU`, u.memGb && `${u.memGb} GB RAM`].filter(Boolean).join(" · ");
   const facts: [string, string][] = [["Provider", p.name], ["Zone", u.project?.trim() || "Unassigned"]];
-  if (u.sector) facts.push(["Sector", u.sector]);
   const source = sourceLabel(u.projectSource);
   if (source) facts.push(["Zone source", source]);
   if (size) facts.push(["Size", size]);
@@ -65,7 +65,7 @@ export function renderPanel(el: HTMLElement, u: SectorUnit, onClose: () => void,
       <div class="unit-head"><h3 title="${esc(u.name)}">${esc(u.name)}</h3>
         <span class="badge ${esc(u.state)}">${esc(u.state)}</span>
         <button id="pn-close" aria-label="Deselect" title="Deselect (Esc)">×</button></div>
-      <dl>${facts.map(([label, value]) => `<div class="${label === "Zone" || label === "Sector" || label === "Size" ? "wide" : ""}"><dt>${label}</dt><dd title="${esc(value)}">${esc(value)}</dd></div>`).join("")}</dl>
+      <dl>${facts.map(([label, value]) => `<div class="${label === "Zone" || label === "Size" ? "wide" : ""}"><dt>${label}</dt><dd title="${esc(value)}">${esc(value)}</dd></div>`).join("")}</dl>
       <div class="unit-actions"><button id="pn-focus">Focus <kbd>F</kbd></button>
         <button id="pn-details">Details</button></div>
     </div>`;
@@ -74,23 +74,25 @@ export function renderPanel(el: HTMLElement, u: SectorUnit, onClose: () => void,
   el.querySelector("#pn-details")!.addEventListener("click", () => details(u, facts));
 }
 
-/** Bottom-console details for a clicked zone: the full key and which provider field produced it. */
-export function renderZone(el: HTMLElement, key: string, members: SectorUnit[], onClose: () => void, onFocus: () => void) {
-  const sources = zoneSources(members);
-  const live = members.filter((u) => u.state !== "stopped").length;
-  el.className = "bay summary zone";
-  el.style.removeProperty("--c");
+/** Bottom-console details for a clicked faction town: its size, unit states, and which zones its sandboxes belong to (zones are secondary information). */
+export function renderFaction(el: HTMLElement, provider: ProviderId, members: Unit[], onClose: () => void, onFocus: () => void) {
+  const p = BY_ID[provider];
+  const running = members.filter(u => u.state === "running").length;
+  const counts = states.map(state => ({ state, n: members.filter(u => u.state === state).length }));
+  const zones = new Map<string, number>();
+  for (const u of members) if (u.state !== "stopped") zones.set(u.project?.trim() || "", (zones.get(u.project?.trim() || "") ?? 0) + 1);
+  const list = [...zones].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  el.className = "bay summary zone faction";
+  el.style.setProperty("--c", p.color);
   el.innerHTML = `<div class="rollup">
-    <h2><i></i>Zone <span>${members.length} units · ${live} live</span></h2>
-    <div class="zone-name" title="${esc(key || "Unassigned")}">${esc(key || "Unassigned")}</div>
-    <p class="zone-note">${members[0]?.sector ? `${esc(members[0].sector)} · ` : ""}${key && sources.some(s => s.label)
-      ? "These sandboxes share a feed label. Each source shows which field supplied the label."
-      : "These sandboxes have no zone assigned by the producer."}</p>
-    <div class="unit-actions"><button id="zn-focus">Focus <kbd>F</kbd></button><button id="zn-close" aria-label="Close zone" title="Close (Esc)">×</button></div>
+    <h2><i></i>${esc(TOWN_NAMES[townTier(running)])} <span>${members.length} units · ${running} running</span></h2>
+    <div class="zone-name" title="${esc(p.tagline)}">${logoSvg(provider, 22)} ${esc(p.name)}</div>
+    <div class="states">${counts.map(({ state, n }) => `<div class="${state}"><i></i>${state}<b>${n}</b></div>`).join("")}</div>
+    <div class="unit-actions"><button id="zn-focus">Focus <kbd>F</kbd></button><button id="zn-close" aria-label="Close faction" title="Close (Esc)">×</button></div>
   </div>
   <div class="manifest">
-    <h2><i></i>Zone source <span>${sources.length} ${sources.length === 1 ? "source" : "sources"}</span></h2>
-    <div class="zone-src">${sources.map(s => `<div>${logoSvg(s.provider, 17)}<span>${esc(BY_ID[s.provider].name)}<small>${esc(s.label || "none")}</small></span><b>${s.n}</b></div>`).join("") || "<div><span>none</span></div>"}</div>
+    <h2><i></i>Zones <span>${list.length} ${list.length === 1 ? "zone" : "zones"} · secondary</span></h2>
+    <div class="zone-src">${list.slice(0, 12).map(([zone, n]) => `<div title="${esc(zone || "No zone")}"><span>${esc(zone ? shortZone(zone) : "No zone")}</span><b>${n}</b></div>`).join("") || "<div><span>no active sandboxes</span></div>"}</div>
   </div>`;
   el.querySelector("#zn-close")!.addEventListener("click", onClose);
   el.querySelector("#zn-focus")!.addEventListener("click", onFocus);

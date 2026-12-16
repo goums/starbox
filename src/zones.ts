@@ -1,14 +1,6 @@
 import { BY_ID } from "./providers";
 import type { ProviderId, Unit } from "./types";
 
-export type SectorUnit = Unit & { sector?: string };
-export const baseKey = (u: SectorUnit) => {
-  const zone = u.project?.trim() || "";
-  return u.sector ? `${u.sector}\0${zone}` : zone;
-};
-export const sectorKey = (name: string) => `\0${name}`;
-export const SECTOR_EVENT = "starbox:sector";
-
 /** Short field name shown next to a zone: "metadata.ci_router_env" -> "env", "label:project" -> "project", "name-prefix" -> "name prefix". */
 export function sourceLabel(source?: string): string {
   if (!source || source === "none") return "";
@@ -52,4 +44,3 @@ export function zoneTitle(key: string, members: Unit[]): string {
   return `${key || "Unassigned"}\n${src.join("\n")}`;
 }
 
-export const ZONE_EVENT = "starbox:zone";

@@ -1,7 +1,9 @@
-import { SECTOR_EVENT, shortZone, zoneSubtitle, zoneTitle, ZONE_EVENT } from "../zones";
+import { FACTION_EVENT, TOWN_NAMES } from "../factions";
+import { logoSvg } from "../logo";
+import { brands } from "./brand";
 import { type PerspectiveCamera, Vector3 } from "three";
 import type { Unit, UnitState } from "../types";
-import { type Base, type Layout, type Point, clamp, colors, corner, outline, sectorColor, tau } from "./layout";
+import { type Base, type Layout, type Point, clamp, colors, corner, outline, tau } from "./layout";
 
 const stateColors: Record<UnitState, string> = {
   running: "#5ef2ca", sleeping: "#b5c9ef", error: "#ff665f", deploying: "#65daff",
@@ -15,24 +17,17 @@ const css = `
 .rts-base,.rts-bubble,.rts-bar { position:absolute; left:0; top:0; box-sizing:border-box; white-space:nowrap;
   display:flex; align-items:center; color:#edfaff; line-height:1; transform-origin:bottom center;
   transition:opacity .14s; text-shadow:0 1px 3px #031325; }
-.rts-base { padding:3px 7px; gap:8px; border:1px solid #496579; border-left:3px solid var(--flag);
+.rts-base { padding:4px 7px 4px 5px; gap:6px; border:1px solid #496579; border-left:3px solid var(--flag);
   background:linear-gradient(115deg,#142333fa,#081221f2); box-shadow:0 2px 6px #030713aa,inset 0 1px #ffffff16;
-  font:600 14px/1.2 ui-monospace,monospace; letter-spacing:.1px; }
+  font:600 13px/1.1 ui-monospace,monospace; cursor:pointer; text-align:left; pointer-events:auto; border-radius:2px; }
+.rts-base[data-idle=true] { color:#c0cddd; background:#0a1424e6; }
+.rts-base:hover,.rts-base:focus-visible { border-color:var(--flag); color:white; }
+.rts-base .logo { display:block; width:19px; height:19px; }
 .rts-bubble:after { content:""; position:absolute; bottom:-6px; left:calc(50% - 5px);
   width:10px; height:6px; clip-path:polygon(0 0,100% 0,50% 100%); background:#83dfffad; }
-.rts-base b { color:var(--flag); font:600 12px/17px ui-monospace,monospace; border-left:1px solid #70cdf04f; padding-left:8px; }
-.rts-base { pointer-events:auto; cursor:pointer; }
-.rts-sector { position:absolute; top:0; left:0; display:flex; align-items:center; gap:12px; cursor:pointer;
-  transform-origin:bottom center; font:600 16px/1.5 ui-monospace,monospace; letter-spacing:.035em;
-  color:var(--flag); text-shadow:0 1px 4px #030713,0 0 14px color-mix(in srgb,var(--flag) 42%,transparent); }
-.rts-sector span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:min(315px,39vw); }
-.rts-sector::before,.rts-sector::after { content:""; width:clamp(12px,4vw,70px); height:1px; background:linear-gradient(90deg,transparent,var(--flag)); }
-.rts-sector::after { transform:rotate(180deg); }
-.rts-sector:hover { color:white; }
-.rts-base .zn { display:flex; flex-direction:column; gap:3px; max-width:184px; }
-.rts-base .zn em { font-style:normal; overflow:hidden; text-overflow:ellipsis; }
-.rts-base .zn small { font:500 9.5px/1 ui-monospace,monospace; letter-spacing:.05em; text-transform:uppercase; color:#8fb4c8; overflow:hidden; text-overflow:ellipsis; }
-.rts-base span { max-width:184px; overflow:hidden; text-overflow:ellipsis; }
+.rts-base b { color:var(--flag); font:600 13px/17px ui-monospace,monospace; border-left:1px solid #70cdf04f; padding-left:6px; }
+.rts-base b span { font-size:11px; color:#adc3d8; }
+.rts-base small { display:block; font:500 9px/1.25 ui-monospace,monospace; letter-spacing:.1em; text-transform:uppercase; color:#99b7d2; }
 .rts-bubble { gap:5px; padding:4px 9px 4px 5px; background:#071528e8; border:1px solid #77d7ff80; border-radius:5px;
   box-shadow:0 2px 7px #0511279a; font:500 12px/1.2 ui-monospace,monospace; }
 .rts-bubble b { display:grid; place-items:center; min-width:16px; height:16px; font:800 12px/1 sans-serif; color:var(--state); }
@@ -54,11 +49,12 @@ const css = `
 .rts-hud .rts-minimap { position:absolute; bottom:18px; left:18px; width:240px; height:144px;
   border:1px solid #68d6faab; z-index:4; }
 @media(max-width:600px) {
-  .rts-sector span { max-width:75vw; }
   .rts-hud .rts-minimap { width:145px; height:87px; bottom:13px; left:13px }
-  .rts-base { gap:5px; padding:4px 6px; font-size:14px; }
-  .rts-base span, .rts-base .zn { max-width:74px; }
-  .rts-base b { padding-left:4px; }
+  .rts-base { gap:3px; padding:3px; font:600 10px/1.2 system-ui,sans-serif; border-left-width:2px; }
+  .rts-base .logo { width:12px; height:12px; }
+  .rts-base small { display:none; }
+  .rts-base b { font-size:10px; line-height:12px; padding:0; border:0; }
+  .rts-base b span { font-size:9px; }
 }
 `;
 
@@ -67,8 +63,9 @@ export interface Marker extends Point {
   altitude: number;
   size: number;
   visible: boolean;
+  flight?: object;
 }
-type Element = HTMLDivElement;
+type Element = HTMLElement;
 const temp = new Vector3();
 function shorten(text: string, n: number) {
   return text.length > n ? text.slice(0, n - 1) + "…" : text;
@@ -99,7 +96,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
   mini.onpointerdown = e => { mini.setPointerCapture(e.pointerId); place(e); };
   mini.onpointermove = e => { if (mini.hasPointerCapture(e.pointerId)) place(e); };
   const bubbles = new Map<string, Element>(), labels = new Map<string, Element>();
-  const headers = new Map<Element, Point & { radius: number }>();
+  const widths = new Map<string, number>();
   function item(name: string) {
     const el = document.createElement("div"); el.className = "rts-" + name;
     overlay.append(el);
@@ -116,7 +113,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
   };
   function display(el: Element, x: number, y: number, scale: number, alpha = 1) {
     el.style.opacity = String(alpha);
-    if (el.className === "rts-base" || el.className === "rts-sector") el.style.pointerEvents = alpha ? "auto" : "none";
+    if (el.className === "rts-base") el.style.visibility = alpha ? "visible" : "hidden";
     if (alpha > 0) el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%) scale(${scale.toFixed(2)})`;
   }
   function bubble(u: Unit) {
@@ -155,7 +152,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
       const stopped = m.unit.state === "stopped";
       ctx.fillStyle = colors[m.unit.provider];
       ctx.globalAlpha = stopped ? .36 : 1;
-      ctx.beginPath(); ctx.arc(mx(m.x), mz(m.z), stopped ? 2.3 : 3.6 + m.size * .56, 0, tau); ctx.fill();
+      ctx.beginPath(); ctx.arc(mx(m.x), mz(m.z), stopped ? 1.6 : 2.35 + m.size * .45, 0, tau); ctx.fill();
       if (m.unit.id === selected) {
         ctx.globalAlpha = 1; ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffffff";
         ctx.beginPath(); ctx.arc(mx(m.x), mz(m.z), 10, 0, tau); ctx.stroke();
@@ -185,7 +182,7 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
     return false;
   }
   return {
-    resize(w: number, h: number) { width = w; height = h; },
+    resize(w: number, h: number) { width = w; height = h; widths.clear(); },
     setBases(map: Layout, visible: (u: Unit) => boolean) {
       const { bases } = map;
       scale = Math.min(mw / (map.width * 2.56), mh / (map.depth * 2.54));
@@ -200,76 +197,72 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         g.moveTo(i, 0); g.lineTo(i, mh); g.moveTo(0, i); g.lineTo(mw, i);
       }
       g.stroke();
-      g.strokeStyle = "#4c7284"; g.lineWidth = 8;
+      g.strokeStyle = "#4c72848c"; g.lineWidth = 2;
       for (const [a, b] of map.roads) {
         g.beginPath(); g.moveTo(mx(a.x), mz(a.z)); g.lineTo(mx(b.x), mz(b.z)); g.stroke();
       }
       const alive = new Set<string>();
-      for (const el of headers.keys()) el.remove();
-      headers.clear();
-      for (const s of map.sectors) {
-        const el = item("sector"), text = document.createElement("span");
-        const color = sectorColor(s.name);
-        el.style.setProperty("--flag", color);
-        el.title = `Focus ${s.name}`;
-        text.textContent = s.name;
-        el.append(text);
-        el.onclick = () => window.dispatchEvent(new CustomEvent(SECTOR_EVENT, { detail: { name: s.name } }));
-        headers.set(el, { x: s.x, z: s.z - s.depth, radius: 60 + Math.min(s.name.length, 32) * 5 });
-        g.save();
-        g.setLineDash([9, 7]); g.strokeStyle = color + "a0"; g.lineWidth = 2;
-        g.strokeRect(mx(s.x - s.width - 3), mz(s.z - s.depth - 3), 2 * (s.width + 3) * scale, 2 * (s.depth + 3) * scale);
-        g.restore();
-      }
-      for (const el of labels.values()) el.remove();
-      labels.clear();
       for (const b of bases) {
         b.members.forEach(u => alive.add(u.id));
-        const count = b.members.filter(visible).length;
+        const filtered = b.members.length && !b.members.some(visible);
         g.beginPath();
         for (const [x, z] of outline(b.halfWidth, b.radius, b.radius * corner)) g.lineTo(mx(b.x + x), mz(b.z + z));
-        g.closePath(); g.fillStyle = "#1e3748"; g.fill();
-        g.strokeStyle = count ? b.color + "ac" : "#476282"; g.lineWidth = 2; g.stroke();
-        if (!count) continue;
+        g.closePath(); g.fillStyle = "#111e2f"; g.fill();
+        g.fillStyle = b.color + (filtered ? "13" : "35"); g.fill();
+        g.strokeStyle = b.color + (filtered ? "55" : "bc"); g.lineWidth = 1.9; g.stroke();
         g.save(); g.translate(mx(b.x), mz(b.z)); g.rotate(Math.PI / 4);
-        g.fillStyle = b.color; g.fillRect(-6, -6, 12, 12);
-        g.strokeStyle = "#dbf8ff"; g.strokeRect(-6, -6, 12, 12); g.restore();
-        const el = item("base");
-        el.style.setProperty("--flag", b.color);
-        const name = document.createElement("span"), badge = document.createElement("b");
-        name.className = "zn";
-        const title = document.createElement("em"), sub = document.createElement("small");
-        title.textContent = b.zone ? shortZone(b.zone) : "Unassigned"; sub.textContent = zoneSubtitle(b.zone, b.members);
-        name.append(title, sub); badge.textContent = String(count);
-        el.title = zoneTitle(b.zone, b.members) + "\nClick for details";
-        el.addEventListener("click", () => window.dispatchEvent(new CustomEvent(ZONE_EVENT, { detail: { key: b.key } })));
-        el.append(name, badge); labels.set(b.key, el);
+        const r = 3.2 + b.tier * .93;
+        g.fillStyle = b.color; g.fillRect(-r, -r, 2 * r, 2 * r);
+        g.strokeStyle = "#dbf8ff"; g.strokeRect(-r, -r, 2 * r, 2 * r); g.restore();
+        let el = labels.get(b.key);
+        if (!el) {
+          el = document.createElement("button");
+          el.className = "rts-base";
+          el.style.setProperty("--flag", b.color);
+          el.innerHTML = logoSvg(b.provider, 19) + "<span>" + brands[b.provider].name + "<small></small></span><b></b>";
+          const key = b.key;
+          el.onclick = () => window.dispatchEvent(new CustomEvent(FACTION_EVENT, { detail: { key } }));
+          labels.set(key, el); overlay.append(el);
+        }
+        const name = TOWN_NAMES[b.tier];
+        el.dataset.idle = String(!b.running || !!filtered);
+        el.querySelector("small")!.textContent = name;
+        el.lastElementChild!.innerHTML = b.running + "<span>/" + b.members.length + "</span>";
+        el.title = brands[b.provider].name + " · " + name + " · " + b.running + " running of " + b.members.length;
+        widths.delete(b.key);
       }
       for (const [id, el] of bubbles) if (!alive.has(id)) { el.remove(); bubbles.delete(id); }
     },
     update(bases: Base[], markers: Map<string, Marker>, distance: number, selected: string | null,
            hover: string | null, point: (x: number, y: number) => Point, t: number) {
       count = 0; used.clear();
-      const size = clamp(Math.min(width / 880, height / 690), .72, 1);
-      for (const [el, anchor] of headers) {
-        const p = project(anchor, 0);
-        const y = Math.max(26, p.y - 46 * size);
-        const hide = p.behind || p.y < 0 || y > height + 40;
-        display(el, p.x, y, size, hide ? 0 : 1);
-        if (!hide) reserve(p.x, y, anchor.radius * size, 25);
-      }
+      const mobile = width <= 600;
+      const size = mobile ? 1 : clamp(width / 1150, .79, 1);
+      if (widths.size !== labels.size) for (const [key, el] of labels) widths.set(key, el.offsetWidth);
       for (const b of bases) {
         const el = labels.get(b.key);
         if (!el) continue;
         const p = project(b, 0);
         const pixels = height * camera.projectionMatrix.elements[5] / (2 * camera.position.distanceTo(temp.set(b.x, 0, b.z)));
-        const r = (width <= 600 ? 60 : 37 + Math.min(20, (b.zone || "Unassigned").length) * 3.8) * size;
-        const y = Math.max(headers.size ? 65 : 30, p.y - b.radius * pixels * .74);
-        const hide = p.behind || p.y < 0 || y > height + 50 || collision(p.x, y, r) || pixels > 58;
-        display(el, p.x, y - 5, size, hide ? 0 : 1);
-        if (!hide) {
-          reserve(p.x, y, r);
+        const r = widths.get(b.key)! * .5 * size, h = mobile ? 23 : Math.ceil(39 * size);
+        let x = clamp(p.x, r + 3, width - r - 3);
+        let y = Math.max(h, p.y - b.radius * pixels * .8 - (mobile ? 2 : 5));
+        const hide = p.behind || p.x < 0 || p.x > width || p.y < 0 || y > height + 35 || pixels > 58;
+        if (!hide && collision(x, y, r)) {
+          let min = Math.max(r + 3, x - 24), max = Math.min(width - r - 3, x + 24);
+          for (let i = 0; i < count; i++) {
+            const placed = rects[i];
+            if (Math.abs(placed.y - y) >= h) continue;
+            const gap = placed.r + r + 5;
+            if (placed.x < x) min = Math.max(min, placed.x + gap);
+            else max = Math.min(max, placed.x - gap);
+          }
+          if (min <= max) x = clamp(x, min, max);
+          else y = y > h * 2 ? y - 2 * h : y + h;
         }
+        const visible = !hide && !collision(x, y, r);
+        display(el, x, y, size, visible ? 1 : 0);
+        if (visible) reserve(x, y, r, h);
       }
       let activeBars = 0;
       function show(m: Marker, active: boolean) {
@@ -308,7 +301,14 @@ export function createHud(container: HTMLElement, camera: PerspectiveCamera, mov
         }
       }
       for (const id of [selected, hover]) if (id && markers.has(id)) show(markers.get(id)!, true);
-      if (distance < height * .27) for (const m of markers.values()) show(m, false);
+      if (distance < height * .27) {
+        for (const m of markers.values()) if (m.flight) {
+          const p = project(m, m.altitude);
+          const clearance = height * camera.projectionMatrix.elements[5] * 1.65 / distance;
+          reserve(p.x, p.y, clearance, clearance);
+        }
+        for (const m of markers.values()) show(m, false);
+      }
       for (const [id, el] of bubbles) if (!used.has(id)) el.style.opacity = "0";
       for (let i = activeBars; i < bars.length; i++) bars[i].style.opacity = "0";
       minimap(markers.values(), point, t, selected);
