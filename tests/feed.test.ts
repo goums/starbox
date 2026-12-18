@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { request } from "node:http";
 import { gunzipSync, brotliDecompressSync } from "node:zlib";
 import { ALLOWED_HOSTS, ALLOWLIST, GuardViolation, checkRequest, createGuardedFetch } from "../server/feed/guard";
-import { createFeedProducer, createFeedProducerFromEnv, memoryClass, type FeedProducer } from "../server/feed/producer";
+import { DEFAULT_MAX_DELAY_SECONDS, DEFAULT_SALT_ROTATE_HOURS, createFeedProducer, createFeedProducerFromEnv, memoryClass, type FeedProducer } from "../server/feed/producer";
 import { serveFeed, respond, pickEncoding } from "../server/feed/http";
 import { keySetsFromEnv, keySetsFromKeys, tokenOwners } from "../server/feed/keys";
 import { nameZone, parseNameZones, parseZonePatterns, zoneSelected } from "../server/feed/zonemap";
@@ -282,10 +282,10 @@ test("status: disabled without a key, auth when the provider rejects every key, 
   assert.equal(d.providers.find((x) => x.id === "munito")!.live, liveBefore);
   t += 31 * 60_000;
   await p.pollNow();
-  t += 61_000;
+  t += 301_000;
   await p.pollNow();
   d = decode(p.snapshot!);
-  assert.equal(d.providers.find((x) => x.id === "munito")!.live, 0, "stale units are dropped after 30 minutes without a good poll (and the removal is published within 60 s)");
+  assert.equal(d.providers.find((x) => x.id === "munito")!.live, 0, "stale units are dropped after 30 minutes without a good poll (and the removal is published within the 300 s delay window)");
 });
 
 // ---------- HTTP ----------
@@ -652,7 +652,7 @@ test("privacy: the delay window is configurable (FEED_MAX_DELAY_SECONDS), capped
 test("privacy: appearing, changing and disappearing are each delayed by 0 to 60 s per unit (the first poll after a start is not)", async () => {
   let t = NOW;
   let rows: unknown[] = [row("old")];
-  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => t, log: () => {}, intervalSeconds: 10, fetchImpl: fakeProviders([], (url) => munitoRows(rows)(url)) });
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito, FEED_MAX_DELAY_SECONDS: "60" }, { salt: SALT, now: () => t, log: () => {}, intervalSeconds: 10, fetchImpl: fakeProviders([], (url) => munitoRows(rows)(url)) });
   await p.pollNow();
   assert.equal(decode(p.snapshot!).units.n, 1, "the first poll publishes what exists");
   const added = Array.from({ length: 40 }, (_, i) => row(`new${i}`));
@@ -724,4 +724,24 @@ test("privacy: units are listed in opaque-id order, so the document order says n
   const reversed = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], munitoRows([...rows].reverse())) });
   await reversed.pollNow();
   assert.deepEqual(decode(reversed.snapshot!).units.id, ids, "the same units in a different provider order give the same document order");
+});
+
+test("privacy defaults: a deployment that sets nothing gets the safe values (5 minute delay, 24 hour salt, 30 minute stopped window, no zones)", async () => {
+  assert.equal(DEFAULT_MAX_DELAY_SECONDS, 300); assert.equal(DEFAULT_SALT_ROTATE_HOURS, 24);
+  let t = NOW;
+  let rows: unknown[] = [row("old")];
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => t, log: () => {}, fetchImpl: fakeProviders([], (url) => munitoRows(rows)(url)) });
+  await p.pollNow();
+  assert.equal(p.recentMinutes, 30);
+  rows = [row("old"), ...Array.from({ length: 60 }, (_, i) => row(`def${i}`))];
+  const shownAt = (s: number) => { t = NOW + s * 1000; return p.pollNow().then(() => decode(p.snapshot!).units.n - 1); };
+  await shownAt(1);
+  assert.ok(await shownAt(60) < 60, "after 60 s some of the new units are still hidden (the default window is 300 s)");
+  assert.ok(await shownAt(150) < 60, "and after 150 s");
+  assert.equal(await shownAt(302), 60, "everything is shown once 300 s have passed");
+  const first = decode(p.snapshot!).units.id;
+  t = NOW + 25 * 3_600_000; await p.pollNow();
+  assert.ok(decode(p.snapshot!).units.id.every((i) => !first.includes(i)), "the salt rotated within a day");
+  const huge = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito, FEED_MAX_DELAY_SECONDS: "99999", FEED_RECENT_MINUTES: "999", FEED_SALT_ROTATE_HOURS: "9999" }, { log: () => {}, fetchImpl: fakeProviders([]) });
+  assert.equal(huge.recentMinutes, 30, "the stopped window cannot be raised past 30 minutes");
 });

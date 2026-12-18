@@ -29,7 +29,7 @@ export interface FeedOptions {
   zoneFromName?: string | Record<string, string>;
   /** Seconds after which the id salt (and every per-unit pseudo-random value derived from it) is replaced; at most 24 h, default 24 h. */
   saltRotateHours?: number;
-  /** Longest delay, in seconds, before an appearance, state change or disappearance is shown. Default 60, at most 600 (a longer delay blurs bursts more). */
+  /** Longest delay, in seconds, before an appearance, state change or disappearance is shown. Default 300, at most 600 (a longer delay blurs starts, stops and bursts more); 0 turns it off. */
   maxDelaySeconds?: number;
   /** Test hooks. Production uses a random salt and the real clock/fetch. With a fixed `salt`, rotation derives the next salts from it, so tests stay deterministic. */
   salt?: Buffer; now?: () => number; fetchImpl?: typeof fetch;
@@ -47,6 +47,10 @@ function scrubber(tokens: string[]) {
 
 /** Memory is published in whole GB (half GB under 1 GB), so an unusual custom size does not fingerprint a runner or image. */
 export const memoryClass = (gb: number): number => (!(gb > 0) ? 0 : !Number.isFinite(gb) ? 65536 : gb <= 0 ? 0 : Math.min(65536, gb < 1 ? Math.max(0.5, Math.round(gb * 2) / 2) : Math.round(gb)));
+
+/** The privacy-safe defaults: a deployment that sets nothing publishes with these. */
+export const DEFAULT_MAX_DELAY_SECONDS = 300;
+export const DEFAULT_SALT_ROTATE_HOURS = 24;
 
 export class FeedProducer {
   readonly intervalSeconds: number;
@@ -82,13 +86,13 @@ export class FeedProducer {
     this.opts = { fullPollSeconds: Math.max(30, options.fullPollSeconds ?? 300), staleMinutes: options.staleMinutes ?? 30, maxUnits: Math.min(50_000, options.maxUnits ?? 20_000) };
     this.baseSalt = options.salt;
     this.salt = options.salt ?? randomBytes(32);
-    this.rotateMs = Math.min(24, Math.max(0.01, options.saltRotateHours ?? 24)) * 3_600_000;
+    this.rotateMs = Math.min(24, Math.max(0.01, options.saltRotateHours ?? DEFAULT_SALT_ROTATE_HOURS)) * 3_600_000;
     this.nameRules = parseNameZones(options.zoneFromName);
     this.include = parseZonePatterns(options.zoneInclude, "FEED_ZONE_INCLUDE");
     this.exclude = parseZonePatterns(options.zoneExclude, "FEED_ZONE_EXCLUDE");
     this.now = options.now ?? Date.now;
     this.saltBorn = this.now();
-    this.maxDelayMs = Math.min(600, Math.max(0, options.maxDelaySeconds ?? 60)) * 1000;
+    this.maxDelayMs = Math.min(600, Math.max(0, options.maxDelaySeconds ?? DEFAULT_MAX_DELAY_SECONDS)) * 1000;
     this.trackers = sets.map((s) => new SetTracker(s));
     this.tokens = sets.map((s) => s.creds.token);
     const scrub = scrubber(this.tokens);
