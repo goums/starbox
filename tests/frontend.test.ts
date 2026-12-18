@@ -6,35 +6,48 @@ import { DemoFleet } from "../src/demo";
 import { statusText } from "../src/onboarding";
 import { layout } from "../src/scene/layout";
 import { purgeLegacySettings } from "../src/store";
-import { zoneSubtitle } from "../src/zones";
 import { FACTIONS } from "../src/factions";
 
 function document() {
   const ids = "boat munito briq instabox luxor agents37 runcloud lizard celesto superserve orble depot styne".split(" ");
   return {
-    format: "sandbox-activity-feed/v1", generatedAt: "2026-12-16T10:00:12Z", intervalSeconds: 10, recentMinutes: 30,
+    format: "sandbox-activity-feed/v2", generatedAt: "2026-12-16T10:00:12Z", intervalSeconds: 10, recentMinutes: 30,
     providers: ids.map((id, i) => ({ id, status: i === 1 ? "ok" : "disabled", live: +(i === 1), recent: +(i === 1), at: i === 1 ? 29174400 : 0 })),
-    zones: ["production", "unassigned"],
-    units: { n: 2, id: ["Qk3x0e-aB9Lm", "_bCdExp1kya8"], p: [1, 1], s: [0, 4], c: [4, 0], m: [8.1, 0],
-      z: [0, 1], k: [3, 0], a: [29174350, 0], e: [0, 29174398] },
+    units: { n: 2, id: ["Qk3x0e-aB9Lm", "_bCdExp1kya8"], p: [1, 1], s: [0, 4], c: [4, 0], m: [8.1, 0], a: [1, 3], e: [0, 2] },
   };
 }
 
-test("feed columns produce only anonymous units, source kinds and provider statuses", () => {
+/** The previous format: zones, source kinds and minute timestamps. Still read (no zone is kept, the minutes become buckets) so a producer can be upgraded after the frontend. */
+function documentV1() {
+  const d = document() as any;
+  return { ...d, format: "sandbox-activity-feed/v1", zones: ["production", "unassigned"], units: { ...d.units, z: [0, 1], k: [3, 0], a: [29956870, 0], e: [0, 29956918] } };
+}
+
+test("feed columns produce only anonymous units, coarse timing buckets and provider statuses", () => {
   const feed = parseFeed(document(), "alpha");
   const [live, stopped] = feed.units;
   assert.deepEqual(live, {
     id: "alpha:Qk3x0e-aB9Lm", providerId: "Qk3x0e-aB9Lm", provider: "munito", name: "sbx-Qk3x0e", state: "running",
-    vcpu: 4, memGb: 8.1, project: "production", projectSource: "env", createdAt: new Date(29174350 * 60000).toISOString(), stoppedAt: undefined,
+    vcpu: 4, memGb: 8.1, ageBucket: 1, stoppedBucket: undefined,
   });
-  assert.equal(zoneSubtitle("production", [live]), "Munito · env");
-  assert.equal(stopped.project, undefined);
+  assert.ok(!("project" in live) && !("createdAt" in live) && !("stoppedAt" in live));
   assert.equal(stopped.vcpu, undefined);
   assert.equal(stopped.memGb, undefined);
-  assert.equal(stopped.createdAt, undefined);
-  assert.equal(stopped.stoppedAt, new Date(29174398 * 60000).toISOString());
+  assert.equal(stopped.ageBucket, 3);
+  assert.equal(stopped.stoppedBucket, 2);
   assert.equal(stopped.state, "stopped");
   assert.deepEqual(feed.providers, document().providers);
+});
+
+test("a v1 feed is still read: zones and source kinds are dropped and minute timestamps become buckets", () => {
+  const [live, stopped] = parseFeed(documentV1(), "old").units;
+  assert.equal(live.ageBucket, 2); assert.equal(live.stoppedBucket, undefined);
+  assert.equal(stopped.stoppedBucket, 1); assert.equal(stopped.ageBucket, undefined);
+  for (const u of [live, stopped]) assert.ok(!("project" in u) && !("projectSource" in u) && !("createdAt" in u) && !("stoppedAt" in u));
+  const bad = documentV1(); bad.units.k[0] = 99;
+  assert.throws(() => parseFeed(bad), /Invalid feed/);
+  const extra = documentV1(); delete (extra as any).zones;
+  assert.throws(() => parseFeed(extra), /Invalid feed/);
 });
 
 test("invalid columns, numbers, dictionaries or envelope reject the whole document", () => {
@@ -44,18 +57,18 @@ test("invalid columns, numbers, dictionaries or envelope reject the whole docume
     duplicateProvider: d => d.providers[0].id = "munito", providerStatus: d => d.providers[1].status = "loading",
     providerCount: d => d.providers[0].live = 1.5, negativeAge: d => d.providers[0].at = -1,
     interval: d => d.intervalSeconds = 0, window: d => d.recentMinutes = Infinity,
-    nonStringLabel: d => Object.assign(d.zones, { 0: 7 }), untrustedLabel: d => d.zones[1] = "<script>",
-    oversizeLabel: d => d.zones[0] = "x".repeat(33), oversizeCount: d => d.units.n = 50_001,
+    zonesReturn: d => Object.assign(d, { zones: [] }), zoneColumn: d => Object.assign(d.units, { z: [0, 0] }), kindColumn: d => Object.assign(d.units, { k: [0, 0] }),
+    oversizeCount: d => d.units.n = 50_001,
     badId: d => d.units.id[1] = "A", duplicateId: d => d.units.id[1] = d.units.id[0],
-    state: d => d.units.s[1] = 6, source: d => d.units.k[1] = 12, provider: d => d.units.p[1] = 13,
-    zone: d => d.units.z[1] = -1, fraction: d => d.units.s[1] = 0.2, nan: d => d.units.m[1] = NaN,
-    memory: d => d.units.m[1] = 0.05, cpu: d => d.units.c[1] = Infinity, time: d => d.units.e[1] = 1e13,
+    state: d => d.units.s[1] = 6, provider: d => d.units.p[1] = 13,
+    ageBucket: d => d.units.a[1] = 4, stoppedBucket: d => d.units.e[1] = 4, stoppedWithoutBucket: d => d.units.e[1] = 0, runningWithBucket: d => d.units.e[0] = 1, fraction: d => d.units.s[1] = 0.2, nan: d => d.units.m[1] = NaN,
+    memory: d => d.units.m[1] = 0.05, cpu: d => d.units.c[1] = Infinity, time: d => d.units.a[1] = 1e13,
   };
   for (const [name, mutate] of Object.entries(cases)) {
     const doc = document(); mutate(doc);
     assert.throws(() => parseFeed(doc), /Invalid feed: /, name);
   }
-  for (const key of ["id", "p", "s", "c", "m", "z", "k", "a", "e"] as const) {
+  for (const key of ["id", "p", "s", "c", "m", "a", "e"] as const) {
     const doc = document(); doc.units[key].pop();
     assert.throws(() => parseFeed(doc), new RegExp(`units\\.${key} length`));
   }
@@ -75,7 +88,6 @@ test("13, 15 and 16 provider feeds resolve units by each feed's own dictionary, 
   assert.deepEqual(parseFeed(doc).units.map(u => u.provider), ["avrea", "groundbox"]);
   doc.providers.pop();
   doc.units.p = [13, 14];
-  assert.equal(zoneSubtitle("production", current.units.slice(0, 1)), "Avrea · env");
   doc.providers.reverse();
   doc.units.p = [0, 1];
   assert.deepEqual(parseFeed(doc).units.map(u => u.provider), ["archil", "avrea"]);

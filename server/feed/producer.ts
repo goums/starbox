@@ -1,17 +1,18 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import { brotliCompress, gzip, constants as zc } from "node:zlib";
 import { promisify } from "node:util";
 import { fetchHook } from "../../src/net";
 import { inferProjects } from "../../src/projects";
 import type { ProviderId, Unit } from "../../src/types";
-import { kindOf, opaqueId, toMinute } from "./anonymize";
+import { AGE_EDGE_RANGES, STOPPED_EDGE_RANGES, ageBucket, opaqueId, stoppedBucket, unitEdges, unitRandom } from "./anonymize";
 import { createGuardedFetch } from "./guard";
 import { keySetsFromEnv, keySetsFromKeys, tokenOwners, type FeedKeys, type KeySet } from "./keys";
-import { FORMAT, KINDS, MAX_UNITS, PROVIDER_IDS, STATES, validateDocument, type FeedDocument, type FeedProvider, type Status } from "./spec";
+import { FORMAT, MAX_UNITS, PROVIDER_IDS, STATES, STOPPED_BUCKET_MINUTES, validateDocument, type FeedDocument, type FeedProvider, type Status } from "./spec";
 import { SetTracker } from "./tracker";
 import { fetchHandler, nodeHandler } from "./http";
-import { nameZone, parseNameZones, parseZoneMap, parseZonePatterns, publishedZone, zoneSelected, type NameZoneRule } from "./zonemap";
+import { Smoother } from "./smoother";
+import { nameZone, parseNameZones, parseZonePatterns, zoneSelected, type NameZoneRule } from "./zonemap";
 
 const als = new AsyncLocalStorage<typeof fetch>();
 fetchHook.current = () => als.getStore();
@@ -20,12 +21,17 @@ const gz = promisify(gzip);
 
 export interface FeedOptions {
   intervalSeconds?: number; recentMinutes?: number; fullPollSeconds?: number; staleMinutes?: number; maxUnits?: number;
+  /** Removed in format v2 (the feed publishes no zones); accepted and ignored with a log line so old deployments keep starting. */
   zoneMap?: string | Record<string, string>;
   /** Publish only units whose RAW zone matches (and, after that, does not match `zoneExclude`). Patterns as in FEED_ZONE_MAP; `unassigned` selects zone-less units. */
   zoneInclude?: string | readonly string[]; zoneExclude?: string | readonly string[];
   /** Raw zone for units that have none, from their NAME (`ci-router-prd-*=production`). The name itself is never published. */
   zoneFromName?: string | Record<string, string>;
-  /** Test hooks. Production uses a random salt and the real clock/fetch. */
+  /** Seconds after which the id salt (and every per-unit pseudo-random value derived from it) is replaced; at most 24 h, default 24 h. */
+  saltRotateHours?: number;
+  /** Longest delay, in seconds, before an appearance, state change or disappearance is shown. Default 60, at most 600 (a longer delay blurs bursts more). */
+  maxDelaySeconds?: number;
+  /** Test hooks. Production uses a random salt and the real clock/fetch. With a fixed `salt`, rotation derives the next salts from it, so tests stay deterministic. */
   salt?: Buffer; now?: () => number; fetchImpl?: typeof fetch;
   log?: (line: string) => void;
 }
@@ -38,12 +44,21 @@ function scrubber(tokens: string[]) {
   return (s: string) => list.reduce((acc, t) => acc.split(t).join("***"), s);
 }
 
+
+/** Memory is published in whole GB (half GB under 1 GB), so an unusual custom size does not fingerprint a runner or image. */
+export const memoryClass = (gb: number): number => (!(gb > 0) ? 0 : !Number.isFinite(gb) ? 65536 : gb <= 0 ? 0 : Math.min(65536, gb < 1 ? Math.max(0.5, Math.round(gb * 2) / 2) : Math.round(gb)));
+
 export class FeedProducer {
   readonly intervalSeconds: number;
   readonly recentMinutes: number;
   private readonly trackers: SetTracker[];
-  private readonly salt: Buffer;
-  private readonly rules;
+  private salt: Buffer;
+  private saltBorn: number;
+  private saltEpoch = 0;
+  private readonly rotateMs: number;
+  private readonly maxDelayMs: number;
+  private readonly baseSalt?: Buffer;
+  private readonly smoother = new Smoother();
   private readonly include: string[];
   private readonly nameRules: NameZoneRule[];
   private readonly exclude: string[];
@@ -63,18 +78,22 @@ export class FeedProducer {
 
   constructor(sets: KeySet[], options: FeedOptions = {}) {
     this.intervalSeconds = Math.max(10, Math.floor(options.intervalSeconds ?? 30));
-    this.recentMinutes = Math.max(0, Math.floor(options.recentMinutes ?? 30));
+    this.recentMinutes = Math.min(STOPPED_BUCKET_MINUTES[STOPPED_BUCKET_MINUTES.length - 1], Math.max(0, Math.floor(options.recentMinutes ?? 30)));
     this.opts = { fullPollSeconds: Math.max(30, options.fullPollSeconds ?? 300), staleMinutes: options.staleMinutes ?? 30, maxUnits: Math.min(50_000, options.maxUnits ?? 20_000) };
+    this.baseSalt = options.salt;
     this.salt = options.salt ?? randomBytes(32);
-    this.rules = parseZoneMap(options.zoneMap);
+    this.rotateMs = Math.min(24, Math.max(0.01, options.saltRotateHours ?? 24)) * 3_600_000;
     this.nameRules = parseNameZones(options.zoneFromName);
     this.include = parseZonePatterns(options.zoneInclude, "FEED_ZONE_INCLUDE");
     this.exclude = parseZonePatterns(options.zoneExclude, "FEED_ZONE_EXCLUDE");
     this.now = options.now ?? Date.now;
+    this.saltBorn = this.now();
+    this.maxDelayMs = Math.min(600, Math.max(0, options.maxDelaySeconds ?? 60)) * 1000;
     this.trackers = sets.map((s) => new SetTracker(s));
     this.tokens = sets.map((s) => s.creds.token);
     const scrub = scrubber(this.tokens);
     this.log = (line) => (options.log ?? ((l) => console.log(l)))(scrub(line));
+    if (options.zoneMap !== undefined && options.zoneMap !== "" && !(typeof options.zoneMap === "object" && !Object.keys(options.zoneMap).length)) this.log("feed: FEED_ZONE_MAP is ignored: format v2 publishes no zones (FEED_ZONE_INCLUDE/EXCLUDE still filter internally)");
     if (this.tokens.some((t) => t.length < 8)) throw new Error("a configured API key is implausibly short (under 8 characters)");
     const owners = tokenOwners(sets);
     this.makeGuarded = () => createGuardedFetch({ tokens: owners, fetchImpl: options.fetchImpl });
@@ -128,19 +147,30 @@ export class FeedProducer {
 
   private lastUnits = 0;
 
+  private rotateSalt(now: number) {
+    if (now - this.saltBorn < this.rotateMs) return;
+    this.saltEpoch++;
+    this.salt = this.baseSalt ? createHmac("sha256", this.baseSalt).update(`epoch|${this.saltEpoch}`).digest() : randomBytes(32);
+    this.saltBorn = now;
+  }
+
   private build(): FeedDocument {
     const now = this.now();
-    const cutoff = now - this.recentMinutes * 60_000;
+    this.rotateSalt(now);
+    const recentMs = this.recentMinutes * 60_000;
+    const ageEdges = (key: string) => unitEdges(this.salt, key, "age", AGE_EDGE_RANGES);
+    const stopEdges = (key: string) => unitEdges(this.salt, key, "stopped", STOPPED_EDGE_RANGES);
     const merged = new Map<string, { unit: Unit; stopped: boolean }>();
     for (const tr of this.trackers) {
       for (const u of tr.active.values()) merged.set(`${u.provider}|${u.providerId}`, { unit: u, stopped: false });
       for (const u of tr.stopped().values()) {
         const k = `${u.provider}|${u.providerId}`;
         if (merged.has(k) && !merged.get(k)!.stopped) continue;
-        if ((Date.parse(u.stoppedAt ?? "") || 0) >= cutoff) merged.set(k, { unit: u, stopped: true });
+        const since = now - (Date.parse(u.stoppedAt ?? "") || 0);
+        if (since < recentMs && stoppedBucket(since, stopEdges(k)) <= 3) merged.set(k, { unit: u, stopped: true });
       }
     }
-    let entries = [...merged.values()];
+    let entries = [...merged.entries()].map(([key, e]) => ({ key, ...e }));
     if (this.nameRules.length || this.include.length || this.exclude.length) {
       const named = entries.map((e) => {
         const zone = e.unit.project ? undefined : nameZone(this.nameRules, e.unit.name);
@@ -153,29 +183,25 @@ export class FeedProducer {
       const live = entries.filter((e) => !e.stopped), dead = entries.filter((e) => e.stopped).sort((a, b) => (Date.parse(b.unit.stoppedAt ?? "") || 0) - (Date.parse(a.unit.stoppedAt ?? "") || 0));
       entries = live.concat(dead).slice(0, this.opts.maxUnits);
     }
-    const grouped = inferProjects(entries.map((e) => e.unit));
-    const zones: string[] = [], zoneIndex = new Map<string, number>();
-    const cols = { n: 0, id: [] as string[], p: [] as number[], s: [] as number[], c: [] as number[], m: [] as number[], z: [] as number[], k: [] as number[], a: [] as number[], e: [] as number[] };
+    const observed = new Map(entries.map((e) => [e.key, { unit: e.unit, state: (e.stopped ? "stopped" : e.unit.state) as Unit["state"] }]));
+    const shown = this.smoother.update(now, observed, (key, change) => Math.floor(unitRandom(this.salt, key, `delay|${change}`) * this.maxDelayMs));
+    const cols = { n: 0, id: [] as string[], p: [] as number[], s: [] as number[], c: [] as number[], m: [] as number[], a: [] as number[], e: [] as number[] };
     const live = new Map<ProviderId, number>(), recent = new Map<ProviderId, number>();
-    entries.forEach(({ stopped }, i) => {
-      const u = grouped[i];
-      const provider = u.provider;
-      const label = publishedZone(this.rules, this.salt, u.project);
-      let zi = zoneIndex.get(label);
-      if (zi === undefined) { zi = zones.length; zones.push(label); zoneIndex.set(label, zi); }
-      const state = stopped ? "stopped" : u.state;
-      cols.id.push(opaqueId(this.salt, provider, u.providerId));
+    const ordered = [...shown].map(([key, slot]) => ({ key, slot, id: opaqueId(this.salt, slot.unit.provider, slot.unit.providerId) })).sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+    for (const { key, slot, id } of ordered) {
+      const u = slot.unit, state = slot.published!, provider = u.provider, stopped = state === "stopped";
+      const started = Date.parse(u.createdAt ?? "") || slot.firstSeen;
+      const stoppedAge = stopped ? stoppedBucket(now - (Date.parse(u.stoppedAt ?? "") || now), stopEdges(key)) : 0;
+      cols.id.push(id);
       cols.p.push(PROVIDER_IDS.indexOf(provider));
       cols.s.push(Math.max(0, STATES.indexOf(state)));
       cols.c.push(Math.min(4096, Math.max(0, Math.round(u.vcpu ?? 0))));
-      cols.m.push(Math.min(65536, Math.max(0, Math.round((u.memGb ?? 0) * 10) / 10)));
-      cols.z.push(zi);
-      cols.k.push(Math.max(0, KINDS.indexOf(kindOf(u.project ? u.projectSource : undefined))));
-      cols.a.push(toMinute(u.createdAt));
-      cols.e.push(stopped ? toMinute(u.stoppedAt) || Math.floor(now / 60000) : 0);
+      cols.m.push(memoryClass(u.memGb ?? 0));
+      cols.a.push(ageBucket(now - started, ageEdges(key)));
+      cols.e.push(stopped ? Math.min(STOPPED_BUCKET_MINUTES.length, stoppedAge) : 0);
       cols.n++;
       (stopped ? recent : live).set(provider, ((stopped ? recent : live).get(provider) ?? 0) + 1);
-    });
+    }
     const providers: FeedProvider[] = PROVIDER_IDS.map((id) => {
       const mine = this.trackers.filter((t) => t.set.provider === id);
       let status: Status = "disabled";
@@ -184,19 +210,25 @@ export class FeedProducer {
         status = !bad.length ? "ok" : bad.every((t) => t.status === "auth") ? "auth" : "error";
       }
       const lastOk = Math.max(0, ...mine.map((t) => t.lastOk));
-      return { id, status, live: live.get(id) ?? 0, recent: recent.get(id) ?? 0, at: lastOk ? Math.floor(lastOk / 60000) : 0 };
+      return { id, status, live: live.get(id) ?? 0, recent: recent.get(id) ?? 0, at: lastOk ? Math.floor(lastOk / 900_000) * 15 : 0 };
     });
+    const published = now - randomInt(0, 30_000);
     return {
-      format: FORMAT, generatedAt: new Date(Math.floor(now / 1000) * 1000).toISOString().replace(/\.\d+Z$/, "Z"),
-      intervalSeconds: this.intervalSeconds, recentMinutes: this.recentMinutes, providers, zones, units: cols,
+      format: FORMAT, generatedAt: new Date(Math.floor(published / 1000) * 1000).toISOString().replace(/\.\d+Z$/, "Z"),
+      intervalSeconds: this.intervalSeconds, recentMinutes: this.recentMinutes, providers, units: cols,
     };
+  }
+
+  /** Last line of defence: the document holds no free text at all, but a configured key (in any common encoding) is still refused if it ever shows up. */
+  private refuseKeys(text: string) {
+    for (const f of this.forms) if (text.includes(f)) throw new Error("KeyLeakRefused");
   }
 
   private async publish() {
     const doc = this.build();
     validateDocument(doc);
     const text = JSON.stringify(doc);
-    for (const f of this.forms) if (text.includes(f)) throw new Error("KeyLeakRefused");
+    this.refuseKeys(text);
     const json = Buffer.from(text);
     const [br, gzipped] = await Promise.all([
       brotli(json, { params: { [zc.BROTLI_PARAM_QUALITY]: 6, [zc.BROTLI_PARAM_SIZE_HINT]: json.length } }),
@@ -217,7 +249,7 @@ export function createFeedProducer(keys: FeedKeys | KeySet[], options?: FeedOpti
 export function createFeedProducerFromEnv(env: Record<string, string | undefined>, options: FeedOptions = {}): FeedProducer {
   const num = (v: string | undefined) => (v === undefined || v === "" || !Number.isFinite(Number(v)) ? undefined : Number(v));
   return new FeedProducer(keySetsFromEnv(env), {
-    intervalSeconds: num(env.FEED_INTERVAL_SECONDS), recentMinutes: num(env.FEED_RECENT_MINUTES), maxUnits: num(env.FEED_MAX_UNITS),
+    intervalSeconds: num(env.FEED_INTERVAL_SECONDS), recentMinutes: num(env.FEED_RECENT_MINUTES), maxUnits: num(env.FEED_MAX_UNITS), saltRotateHours: num(env.FEED_SALT_ROTATE_HOURS), maxDelaySeconds: num(env.FEED_MAX_DELAY_SECONDS),
     zoneMap: env.FEED_ZONE_MAP, zoneInclude: env.FEED_ZONE_INCLUDE, zoneExclude: env.FEED_ZONE_EXCLUDE, zoneFromName: env.FEED_ZONE_FROM_NAME, ...options,
   });
 }

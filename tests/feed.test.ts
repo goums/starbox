@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { request } from "node:http";
 import { gunzipSync, brotliDecompressSync } from "node:zlib";
 import { ALLOWED_HOSTS, ALLOWLIST, GuardViolation, checkRequest, createGuardedFetch } from "../server/feed/guard";
-import { createFeedProducer, createFeedProducerFromEnv, type FeedProducer } from "../server/feed/producer";
+import { createFeedProducer, createFeedProducerFromEnv, memoryClass, type FeedProducer } from "../server/feed/producer";
 import { serveFeed, respond, pickEncoding } from "../server/feed/http";
 import { keySetsFromEnv, keySetsFromKeys, tokenOwners } from "../server/feed/keys";
-import { nameZone, parseNameZones, parseZoneMap, parseZonePatterns, publishedZone, zoneSelected } from "../server/feed/zonemap";
-import { validateDocument, KINDS, PROVIDER_IDS, STATES, type FeedDocument } from "../server/feed/spec";
-import { opaqueId } from "../server/feed/anonymize";
+import { nameZone, parseNameZones, parseZonePatterns, zoneSelected } from "../server/feed/zonemap";
+import { validateDocument, PROVIDER_IDS, STATES, type FeedDocument } from "../server/feed/spec";
+import { AGE_EDGE_RANGES, opaqueId, unitEdges } from "../server/feed/anonymize";
 
 const SALT = Buffer.alloc(32, 7);
 const K = { munito: "CANARY-munito-9f3a71c2e8b4d605", munito2: "CANARY-munito-second-77ab01d93c5e", boat: "CANARY-boat-5c0e44a1f9d2873b", briq: "CANARY-briq-b81d2e07a63f9c54" };
@@ -164,6 +164,7 @@ test("canary: no key, hostname, IP or raw error text appears in the feed (raw, g
   const logs: string[] = [];
   const calls: Call[] = [];
   const p = build({ munito: [K.munito, K.munito2], boat: K.boat, briq: K.briq }, { zoneMap: "production=production,run_*=ci run" }, calls, logs);
+  assert.ok(logs.some((l) => /FEED_ZONE_MAP is ignored/.test(l)));
   await p.pollNow();
   const snap = p.snapshot!;
   const sinks = [snap.json.toString("latin1"), gunzipSync(snap.gzip).toString("latin1"), brotliDecompressSync(snap.br).toString("latin1"), snap.gzip.toString("latin1"), snap.br.toString("latin1"), logs.join("\n")];
@@ -196,26 +197,26 @@ test("a key found inside the document makes the publish fail closed and keep the
   const ok = createFeedProducer({ munito: K.munito }, base);
   await ok.pollNow();
   const good = ok.snapshot!.tag;
-  const bad = createFeedProducer({ munito: K.munito }, { ...base, zoneMap: `*=${K.munito}` });
+  const bad = createFeedProducer({ munito: "intervalSeconds" }, base);
   await bad.pollNow();
   assert.equal(bad.snapshot, undefined, "nothing is published when the document contains a key");
   assert.ok(logs.some((l) => /publish refused/.test(l)));
-  assert.ok(!logs.join("\n").includes(K.munito));
   assert.equal(ok.snapshot!.tag, good);
 });
 
 // ---------- schema ----------
 test("schema: the produced document validates and every field is allowlisted", async () => {
-  const p = build({ munito: [K.munito, K.munito2], boat: K.boat, briq: K.briq }, { zoneMap: "production=production,run_*=ci run" });
+  const p = build({ munito: [K.munito, K.munito2], boat: K.boat, briq: K.briq });
   await p.pollNow();
   const doc = decode(p.snapshot!);
   validateDocument(doc);
-  assert.deepEqual(Object.keys(doc).sort(), ["format", "generatedAt", "intervalSeconds", "providers", "recentMinutes", "units", "zones"]);
-  assert.deepEqual(Object.keys(doc.units).sort(), ["a", "c", "e", "id", "k", "m", "n", "p", "s", "z"]);
+  assert.equal(doc.format, "sandbox-activity-feed/v2");
+  assert.deepEqual(Object.keys(doc).sort(), ["format", "generatedAt", "intervalSeconds", "providers", "recentMinutes", "units"]);
+  assert.deepEqual(Object.keys(doc.units).sort(), ["a", "c", "e", "id", "m", "n", "p", "s"]);
   assert.equal(doc.providers.map((x) => x.id).join(), PROVIDER_IDS.join());
-  assert.equal(doc.generatedAt, "2026-12-16T10:00:00Z");
+  const generated = Date.parse(doc.generatedAt);
+  assert.ok(generated <= NOW && generated > NOW - 31_000, "generatedAt is jittered 0 to 30 s into the past");
   assert.ok(doc.units.id.every((i) => /^[A-Za-z0-9_-]{12}$/.test(i)));
-  assert.ok(doc.zones.every((z) => /^[A-Za-z0-9 ._:-]{1,32}$/.test(z)));
 });
 
 test("schema: validateDocument rejects anything outside the format", async () => {
@@ -225,16 +226,16 @@ test("schema: validateDocument rejects anything outside the format", async () =>
   const mut = (f: (d: any) => void) => { const d = structuredClone(good) as any; f(d); return d; };
   for (const bad of [
     mut((d) => { d.extra = 1; }), mut((d) => { d.units.name = ["x"]; }), mut((d) => { d.units.id[0] = "short"; }), mut((d) => { d.units.id[0] = "has space!!!!"; }),
-    mut((d) => { d.units.s[0] = 99; }), mut((d) => { d.units.p[0] = -1; }), mut((d) => { d.units.n = 99; }), mut((d) => { d.units.m.pop(); }), mut((d) => { d.units.z[0] = 50; }),
-    mut((d) => { d.zones[0] = "<script>alert(1)</script>"; }), mut((d) => { d.zones[0] = "x".repeat(33); }), mut((d) => { d.providers[0].error = "boom"; }),
-    mut((d) => { d.providers[0].status = "great"; }), mut((d) => { d.providers.pop(); }), mut((d) => { d.format = "v2"; }), mut((d) => { d.generatedAt = "yesterday"; }), mut((d) => { d.units.c[0] = 1.5; }), null, [], "x",
+    mut((d) => { d.units.s[0] = 99; }), mut((d) => { d.units.p[0] = -1; }), mut((d) => { d.units.n = 99; }), mut((d) => { d.units.m.pop(); }), mut((d) => { d.units.a[0] = 4; }), mut((d) => { d.units.e[0] = 4; }), mut((d) => { d.units.e[d.units.s.findIndex((x: number) => STATES[x] !== "stopped")] = 2; }), mut((d) => { d.units.e[d.units.s.findIndex((x: number) => STATES[x] === "stopped")] = 0; }), mut((d) => { d.units.a[0] = 1.5; }),
+    mut((d) => { d.zones = ["x"]; }), mut((d) => { d.units.z = [0]; }), mut((d) => { d.units.k = [0]; }), mut((d) => { d.providers[0].error = "boom"; }),
+    mut((d) => { d.providers[0].status = "great"; }), mut((d) => { d.providers.pop(); }), mut((d) => { d.format = "sandbox-activity-feed/v1"; }), mut((d) => { d.generatedAt = "yesterday"; }), mut((d) => { d.units.c[0] = 1.5; }), null, [], "x",
   ]) assert.throws(() => validateDocument(bad));
   validateDocument(good);
 });
 
 // ---------- units, dedup, zones ----------
 test("units: key sets dedupe by real id, stopped units honour the recent window, unit ids are opaque", async () => {
-  const p = build({ munito: [K.munito, K.munito2] }, { zoneMap: "production=production,run_*=ci run" });
+  const p = build({ munito: [K.munito, K.munito2] });
   await p.pollNow();
   const doc = decode(p.snapshot!);
   const m = doc.providers.find((x) => x.id === "munito")!;
@@ -242,29 +243,14 @@ test("units: key sets dedupe by real id, stopped units honour the recent window,
   assert.equal(m.recent, 2, "gone-a + gone-b inside 30 min; old-* dropped");
   assert.equal(doc.units.n, 5);
   assert.equal(new Set(doc.units.id).size, 5);
-  assert.ok(doc.zones.includes("production") && doc.zones.includes("ci run"));
-  assert.ok(doc.zones.some((z) => /^zone-[0-9a-f]{6}$/.test(z)), "weird-env-name falls back to zone-<hash6>");
   const stopped = doc.units.s.map((s, i) => [STATES[s], doc.units.e[i]] as const).filter(([s]) => s === "stopped");
   assert.equal(stopped.length, 2);
-  assert.ok(stopped.every(([, e]) => e === min(10)));
-  assert.equal(doc.units.id[0], opaqueId(SALT, "munito", "shared-1") === doc.units.id[0] ? doc.units.id[0] : "mismatch");
+  assert.ok(stopped.every(([, e]) => e === 3 || e === 2), "stopped 10 minutes ago is the 5 to 15 min bucket (15 to 30 min only when this unit's edges are skewed down)");
+  assert.ok(doc.units.id.includes(opaqueId(SALT, "munito", "shared-1")));
   const other = build({ munito: [K.munito] }, { salt: Buffer.alloc(32, 9) });
   await other.pollNow();
   const ids = new Set(decode(other.snapshot!).units.id);
   assert.ok(!doc.units.id.some((i) => ids.has(i)), "ids change with the per-process salt");
-});
-
-test("zone map: exact, prefix*, *suffix, *, first match wins, fallback hash", () => {
-  const rules = parseZoneMap("production=production, run_*=ci run, *-rustup@1=rustup, prod=production");
-  const z = (v?: string) => publishedZone(rules, SALT, v);
-  assert.equal(z("production"), "production"); assert.equal(z("run_abc123"), "ci run"); assert.equal(z("ci-router-stg-9-rustup@1"), "rustup");
-  assert.equal(z("prod"), "production"); assert.equal(z(undefined), "unassigned"); assert.equal(z("  "), "unassigned");
-  assert.match(z("scratch"), /^zone-[0-9a-f]{6}$/); assert.equal(z("scratch"), z("scratch")); assert.notEqual(z("scratch"), z("snap-1"));
-  assert.notEqual(publishedZone(rules, Buffer.alloc(32, 1), "scratch"), z("scratch"));
-  assert.equal(publishedZone(parseZoneMap("*=everything"), SALT, "x"), "everything");
-  assert.equal(publishedZone(parseZoneMap('{"a*":"A"}'), SALT, "abc"), "A");
-  assert.deepEqual(parseZoneMap(undefined), []);
-  assert.throws(() => parseZoneMap("noequals")); assert.throws(() => parseZoneMap("a=<b>")); assert.throws(() => parseZoneMap("a=" + "x".repeat(33))); assert.throws(() => parseZoneMap("{bad"));
 });
 
 test("keys: env labels, comma lists, JSON, extras and dedupe", () => {
@@ -296,8 +282,10 @@ test("status: disabled without a key, auth when the provider rejects every key, 
   assert.equal(d.providers.find((x) => x.id === "munito")!.live, liveBefore);
   t += 31 * 60_000;
   await p.pollNow();
+  t += 61_000;
+  await p.pollNow();
   d = decode(p.snapshot!);
-  assert.equal(d.providers.find((x) => x.id === "munito")!.live, 0, "stale units are dropped after 30 minutes without a good poll");
+  assert.equal(d.providers.find((x) => x.id === "munito")!.live, 0, "stale units are dropped after 30 minutes without a good poll (and the removal is published within 60 s)");
 });
 
 // ---------- HTTP ----------
@@ -334,7 +322,7 @@ test("HTTP: only /feed.json and /healthz; encodings, ETag/304, CORS, and nothing
     assert.equal((await call(srv.port, "GET", "/feed.json", { "if-none-match": String(br.headers.etag) })).status, 200, "an ETag of another representation does not match");
     const head = await call(srv.port, "HEAD", "/feed.json"); assert.equal(head.status, 200); assert.equal(head.body.length, 0);
     const pre = await call(srv.port, "OPTIONS", "/feed.json"); assert.equal(pre.status, 204); assert.equal(pre.headers["access-control-allow-origin"], "*");
-    const hz = await call(srv.port, "GET", "/healthz"); assert.equal(hz.status, 200); assert.deepEqual(Object.keys(JSON.parse(hz.body.toString())).sort(), ["ageSeconds", "ok"]);
+    const hz = await call(srv.port, "GET", "/healthz"); assert.equal(hz.status, 200); assert.deepEqual(Object.keys(JSON.parse(hz.body.toString())).sort(), ["ok"]);
 
     const paths = ["/", "/feed", "/feed.json/", "//feed.json", "/feed.json/../etc/passwd", "/%66eed.json", "/FEED.JSON", "/healthz/x", "/refresh", "/api/fleet", "/admin", "/.env", "/metrics", "/..%2f..%2fetc%2fpasswd", "/feed.json%00", "/feed.json;x", "http://evil.example/feed.json", "*", "", "/\\feed.json", "/" + "a".repeat(5000)];
     for (const path of paths) for (const method of ["GET", "POST", "HEAD"]) {
@@ -422,12 +410,10 @@ test("review: the same credential for two providers is refused, short keys are r
   assert.throws(() => createFeedProducer({ munito: "SHARED-SECRET-12345", boat: "SHARED-SECRET-12345" }), (e: Error) => /more than one provider/.test(e.message) && !e.message.includes("SHARED"));
   assert.throws(() => createFeedProducer({ munito: "abc" }), (e: Error) => /short/.test(e.message) && !e.message.includes("abc"));
   const key = "Secret-Key-98765";
-  for (const [label, form] of [["base64", Buffer.from(key).toString("base64")], ["base64url", Buffer.from(key).toString("base64url")], ["hex", Buffer.from(key).toString("hex")]] as const) {
-    if (!/^[A-Za-z0-9 ._:-]{1,32}$/.test(form)) continue;
-    const p = createFeedProducer({ munito: key }, { salt: SALT, now: () => NOW, log: () => {}, zoneMap: `*=${form}`, fetchImpl: fakeProviders([]) });
-    await p.pollNow();
-    assert.equal(p.snapshot, undefined, `${label} form of a key must not publish`);
-  }
+  const p = createFeedProducer({ munito: key }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([]) });
+  for (const [label, form] of [["plain", key], ["base64", Buffer.from(key).toString("base64")], ["base64url", Buffer.from(key).toString("base64url")], ["hex", Buffer.from(key).toString("hex")], ["url", encodeURIComponent(key)]] as const)
+    assert.throws(() => (p as any).refuseKeys(`{"units":{"x":["pre-${form}-post"]}}`), /KeyLeakRefused/, `${label} form of a key must not publish`);
+  (p as any).refuseKeys('{"units":{"n":0}}');
 });
 
 test("review: the HTTP server times out idle and non-reading sockets", async () => {
@@ -490,23 +476,22 @@ test("zone filter: include/exclude on the RAW zone, before mapping, applied to l
   const both = zoned({ FEED_ZONE_INCLUDE: "*", FEED_ZONE_EXCLUDE: "unassigned,production" }); await both.pollNow();
   assert.equal(decode(both.snapshot!).units.n, 3);
   const mapped = zoned({ FEED_ZONE_INCLUDE: "production", FEED_ZONE_MAP: "production=Live" }); await mapped.pollNow();
-  assert.deepEqual(decode(mapped.snapshot!).zones, ["Live"], "the filter sees the raw value, the map names it");
+  assert.equal(decode(mapped.snapshot!).units.n, 2, "the filter sees the raw value; FEED_ZONE_MAP no longer publishes anything");
+  assert.ok(!("zones" in decode(mapped.snapshot!)));
 });
 
-test("groundbox: ci-router's hyphenated metadata gives the production/staging zones (kind env) and the two deployments split one account; names, ids and repos stay out of the feed", async () => {
+test("groundbox: ci-router's hyphenated metadata splits the two deployments of one account internally; names, ids, repos and the environment never reach the feed", async () => {
   const rows = [
     { id: "sbx_prodRun0001", status: "running", cpus: 2, memory_gb: 4, disk_gb: 20, created_at: iso(5), stopped_at: null, metadata: { "ci-router-env": "production", "ci-router-run": "SECRET-RUN-NAME" }, checkout: { repo: "secret-org/secret-repo", ref: null, path: "/w", push: false, status: "ready", error: null } },
     { id: "sbx_stagRun0001", status: "paused", cpus: 4, memory_gb: 8, disk_gb: 20, created_at: iso(5), stopped_at: null, metadata: { "ci-router-env": "staging", "ci-router-run": "stg-run" } },
     { id: "sbx_gone0000001", status: "stopped", cpus: 2, memory_gb: 4, disk_gb: 20, created_at: iso(50), stopped_at: new Date(NOW - 600_000).toISOString(), stop_reason: "timeout", metadata: { "ci-router-env": "production" } },
   ];
-  const make = (env: Record<string, string>) => createFeedProducerFromEnv({ GROUNDBOX_API_KEY: "CANARY-gbx-aaaaaaaa", FEED_ZONE_MAP: "production=production,staging=staging", ...env }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], (url) => (url.hostname === "api.groundbox.dev" ? json({ data: rows, next_cursor: null }) : undefined)) });
+  const make = (env: Record<string, string>) => createFeedProducerFromEnv({ GROUNDBOX_API_KEY: "CANARY-gbx-aaaaaaaa", ...env }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], (url) => (url.hostname === "api.groundbox.dev" ? json({ data: rows, next_cursor: null }) : undefined)) });
   const all = make({}); await all.pollNow();
   const d = decode(all.snapshot!);
   const g = d.providers.find((x) => x.id === "groundbox")!;
   assert.deepEqual([g.status, g.live, g.recent], ["ok", 2, 1]);
-  assert.deepEqual([...d.zones].sort(), ["production", "staging"]);
-  assert.ok(d.units.k.every((k) => KINDS[k] === "env"));
-  assert.ok(!all.snapshot!.json.toString().match(/SECRET|sbx_|stg-run|gbx/));
+  assert.ok(!all.snapshot!.json.toString().match(/SECRET|sbx_|stg-run|gbx|production|staging|ci-router|secret-org/));
   const prod = make({ FEED_ZONE_INCLUDE: "production,prod" }); await prod.pollNow();
   const stg = make({ FEED_ZONE_EXCLUDE: "production,prod" }); await stg.pollNow();
   assert.deepEqual([decode(prod.snapshot!).units.n, decode(stg.snapshot!).units.n], [2, 1]);
@@ -542,9 +527,6 @@ test("zone from name: units without a zone get a raw zone from their name, then 
   assert.ok(!a.units.id.some((i) => b.units.id.includes(i)));
   const text = [a, b].map((d) => JSON.stringify(d)).join("");
   for (const secret of ["ci-router", "aaa111", "bbb222", "acme/other", "scratch-box"]) assert.ok(!text.includes(secret), secret);
-  assert.deepEqual(a.zones, ["zone-" + a.zones[0].slice(5)].map((z) => z), "unmapped raw zones are hashed");
-  const mapped = mk({ FEED_ZONE_INCLUDE: "production", FEED_ZONE_MAP: "production=production" }); await mapped.pollNow();
-  assert.deepEqual(decode(mapped.snapshot!).zones, ["production"]);
   assert.throws(() => parseNameZones("noequals")); assert.throws(() => parseNameZones("{bad"));
   assert.equal(nameZone(parseNameZones("a-*=x"), "a-1"), "x"); assert.equal(nameZone(parseNameZones("a-*=x"), "b-1"), undefined);
 });
@@ -566,4 +548,180 @@ test("review 2: the literal 'unassigned' selects only units WITHOUT a zone, not 
   assert.equal(zoneSelected([], ["unassigned"], "unassigned"), true, "a real zone with that name is not excluded by the sentinel");
   assert.equal(zoneSelected([], ["unassigned"], undefined), false);
   assert.equal(zoneSelected(["*"], [], undefined), true); assert.equal(zoneSelected(["un*"], [], "unassigned"), true);
+});
+
+// ---------- format v2: what is published, and what is not ----------
+const munitoRows = (rows: unknown[]) => (url: URL) => (url.hostname === "api.munito.ai" ? json({ has_more: false, data: rows }) : undefined);
+const row = (id: string, m: Record<string, unknown> = {}) => ({ id, name: `${HOSTILE}-${id}`, status: "running", vcpus: 2, memory_mib: 4096, created_at: iso(10), metadata: { ci_router_env: "production", ci_router_run: `run-${id}`, repo: "secret-org/secret-repo", user: "alice@example.com", job: "deploy-prod" }, ...m });
+
+function strings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) value.forEach((v) => strings(v, out));
+  else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) { out.push(k); strings(v, out); }
+  return out;
+}
+
+test("privacy audit: the only strings in a v2 document are fixed words, provider ids, statuses and opaque unit ids", async () => {
+  const rows = Array.from({ length: 40 }, (_, i) => row(`u${i}`, { status: i % 5 === 0 ? "stopped" : "running", ...(i % 5 === 0 ? { ended_at: Math.floor(NOW / 1000) - 120 } : {}) }));
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito, BRIQ_API_KEY: K.briq, BOAT_API_KEY: K.boat }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], munitoRows(rows)) });
+  await p.pollNow();
+  const doc = decode(p.snapshot!);
+  assert.ok(doc.units.n >= 40);
+  const fixed = new Set<string>(["format", "generatedAt", "intervalSeconds", "recentMinutes", "providers", "units", "id", "status", "live", "recent", "at", "n", "p", "s", "c", "m", "a", "e", doc.format, doc.generatedAt, ...PROVIDER_IDS, "ok", "auth", "error", "disabled"]);
+  const ids = new Set(doc.units.id);
+  const stray = strings(doc).filter((s) => !fixed.has(s) && !ids.has(s));
+  assert.deepEqual(stray, [], "no string outside the fixed vocabulary and the unit ids");
+  assert.ok(doc.units.id.every((i) => /^[A-Za-z0-9_-]{12}$/.test(i)));
+  for (const key of ["p", "s", "c", "m", "a", "e"] as const) assert.ok(doc.units[key].every((v) => typeof v === "number"), key);
+  const text = p.snapshot!.json.toString();
+  for (const secret of ["secret", "alice", "deploy", "production", "run-u", "ACME", "hostname", "10.20"]) assert.ok(!text.includes(secret), secret);
+  assert.ok(!("zones" in doc) && !("z" in doc.units) && !("k" in doc.units));
+});
+
+test("privacy: unit timing is a coarse bucket with per-unit skewed edges, never an exact minute", async () => {
+  const mk = (ageMin: number, n: number, extra: Record<string, unknown> = {}) => Array.from({ length: n }, (_, i) => row(`age${ageMin}-${i}`, { created_at: iso(ageMin), ...extra }));
+  const rows = [...mk(1, 30), ...mk(10, 30), ...mk(60, 30), ...mk(300, 30), ...mk(5, 400)];
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], munitoRows(rows)) });
+  await p.pollNow();
+  const doc = decode(p.snapshot!);
+  const bucketsOf = (age: number, n: number) => new Set(Array.from({ length: n }, (_, i) => doc.units.a[doc.units.id.indexOf(opaqueId(SALT, "munito", `age${age}-${i}`))]));
+  assert.deepEqual([...bucketsOf(1, 30)], [0]); assert.deepEqual([...bucketsOf(10, 30)], [1]); assert.deepEqual([...bucketsOf(300, 30)], [3]);
+  assert.ok([...bucketsOf(60, 30)].every((b) => b === 2 || b === 3), "an hour is bucket 2, or 3 where this unit's own 2 h edge is below an hour");
+  assert.deepEqual([...bucketsOf(5, 400)].sort(), [0, 1], "units exactly on a bucket edge land on both sides, so a bucket change does not mark an exact start");
+  assert.ok(doc.units.a.every((a) => a >= 0 && a <= 3) && doc.units.e.every((e) => e === 0));
+  const text = p.snapshot!.json.toString();
+  for (const exact of [String(Math.floor(NOW / 60000)), String(Math.floor(NOW / 60000) - 10), "29"]) assert.ok(!text.includes(`[${exact}`) && !text.includes(`,${exact},`), `no minute timestamps (${exact})`);
+});
+
+test("privacy: stopped units carry only a bucket (about under 5, 5 to 15, 15 to 30 minutes) and are never published past the window", async () => {
+  const stoppedAgo = (m: number, i: number) => row(`stop${m}-${i}`, { status: "stopped", ended_at: Math.floor(NOW / 1000) - m * 60 });
+  const ages = [1, 12, 25, 45];
+  const rows = ages.flatMap((m) => Array.from({ length: 40 }, (_, i) => stoppedAgo(m, i)));
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], munitoRows(rows)) });
+  await p.pollNow();
+  const doc = decode(p.snapshot!);
+  const at = (m: number) => new Set(Array.from({ length: 40 }, (_, i) => doc.units.e[doc.units.id.indexOf(opaqueId(SALT, "munito", `stop${m}-${i}`))] ?? -1));
+  assert.deepEqual([...at(1)], [1]);
+  assert.deepEqual([...at(12)].sort(), [2, 3], "12 minutes ago sits between this unit's own 2nd and 3rd edge, which differ per unit");
+  assert.ok([...at(25)].every((e) => e === 3 || e === -1), "25 minutes ago is bucket 3 or already past this unit's last edge");
+  assert.ok([...at(45)].every((e) => e === -1), "45 minutes ago is outside the 30 minute window");
+  assert.ok(doc.units.id.every((_, i) => doc.units.e[i] > 0 && doc.units.s[i] === STATES.indexOf("stopped")));
+});
+
+test("privacy: two bucket crossings cannot be combined to recover a start or stop time (the estimator that broke the first design)", async () => {
+  const t5: number[] = [], t30: number[] = [];
+  const errors: number[] = [];
+  for (let epoch = 0; epoch < 40; epoch++) {
+    const salt = Buffer.alloc(32, 100 + epoch);
+    const cross = (edgeIndex: number) => {
+      const edges = unitEdges(salt, "munito|probe", "age", AGE_EDGE_RANGES);
+      return edges[edgeIndex] * 60_000;
+    };
+    const c5 = cross(0), c30 = cross(1);
+    t5.push(c5); t30.push(c30);
+    const estimate = c5 - 0.2 * (c30 - c5);
+    errors.push(Math.abs(estimate));
+  }
+  const mean = errors.reduce((a, b) => a + b, 0) / errors.length;
+  assert.ok(mean > 60_000, `mean error of the two-crossing estimator is ${Math.round(mean / 1000)} s; it must stay above a minute`);
+  assert.ok(new Set(t5.map((t) => Math.round(t / 1000))).size > 30 && new Set(t30.map((t) => Math.round(t / 1000))).size > 30, "edges are drawn independently per unit");
+  const same = unitEdges(Buffer.alloc(32, 1), "a", "age", AGE_EDGE_RANGES);
+  assert.deepEqual(unitEdges(Buffer.alloc(32, 1), "a", "age", AGE_EDGE_RANGES), same, "stable within a salt period");
+  assert.notDeepEqual(unitEdges(Buffer.alloc(32, 2), "a", "age", AGE_EDGE_RANGES), same, "redrawn with a new salt");
+  assert.ok(same.every((e, i) => i === 0 || e > same[i - 1]), "edges stay ordered");
+});
+
+test("privacy: memory is published as a class (whole GB, half GB under 1 GB), so a custom size does not fingerprint a runner", () => {
+  assert.equal(memoryClass(6666 / 1024), 7); assert.equal(memoryClass(0.4), 0.5); assert.equal(memoryClass(0.2), 0.5); assert.equal(memoryClass(0), 0); assert.equal(memoryClass(8.1), 8); assert.equal(memoryClass(1e9), 65536); assert.equal(memoryClass(NaN), 0); assert.equal(memoryClass(Infinity), 65536); assert.equal(memoryClass(-3), 0);
+});
+
+test("privacy: the delay window is configurable (FEED_MAX_DELAY_SECONDS), capped at 10 minutes, and 0 disables it", async () => {
+  let t = NOW;
+  let rows: unknown[] = [row("old")];
+  const mk = (extra: Record<string, string>) => createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito, ...extra }, { salt: SALT, now: () => t, log: () => {}, fetchImpl: fakeProviders([], (url) => munitoRows(rows)(url)) });
+  const none = mk({ FEED_MAX_DELAY_SECONDS: "0" }), wide = mk({ FEED_MAX_DELAY_SECONDS: "100000" });
+  await none.pollNow(); await wide.pollNow();
+  rows = [row("old"), ...Array.from({ length: 30 }, (_, i) => row(`d${i}`))];
+  t = NOW + 1000; await none.pollNow(); await wide.pollNow();
+  assert.equal(decode(none.snapshot!).units.n, 31, "no delay: everything shows at the next poll");
+  assert.ok(decode(wide.snapshot!).units.n < 31, "a wide window still hides some of them");
+  t = NOW + 601_000; await wide.pollNow();
+  assert.equal(decode(wide.snapshot!).units.n, 31, "all shown within the 600 s cap");
+});
+
+test("privacy: appearing, changing and disappearing are each delayed by 0 to 60 s per unit (the first poll after a start is not)", async () => {
+  let t = NOW;
+  let rows: unknown[] = [row("old")];
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => t, log: () => {}, intervalSeconds: 10, fetchImpl: fakeProviders([], (url) => munitoRows(rows)(url)) });
+  await p.pollNow();
+  assert.equal(decode(p.snapshot!).units.n, 1, "the first poll publishes what exists");
+  const added = Array.from({ length: 40 }, (_, i) => row(`new${i}`));
+  rows = [row("old"), ...added];
+  const seenAt = new Map<string, number>();
+  for (let s = 0; s <= 70; s += 5) {
+    t = NOW + s * 1000;
+    await p.pollNow();
+    const ids = new Set(decode(p.snapshot!).units.id);
+    for (let i = 0; i < 40; i++) if (ids.has(opaqueId(SALT, "munito", `new${i}`)) && !seenAt.has(`new${i}`)) seenAt.set(`new${i}`, s);
+  }
+  assert.equal(seenAt.size, 40, "everything appears within 60 s (plus one poll step)");
+  const times = [...seenAt.values()];
+  assert.ok(Math.max(...times) <= 65 && Math.min(...times) < 20 && Math.max(...times) > 40, `delays are spread out: ${times.sort((a, b) => a - b).join(",")}`);
+  assert.ok(times.filter((x) => x === 0).length < 40, "not everything appears at once");
+  const before = decode(p.snapshot!);
+  rows = [row("old", { status: "paused" }), ...added];
+  t = NOW + 71_000; await p.pollNow();
+  assert.equal(before.units.s[before.units.id.indexOf(opaqueId(SALT, "munito", "old"))], STATES.indexOf("running"));
+  t = NOW + 140_000; await p.pollNow();
+  const after = decode(p.snapshot!);
+  assert.equal(after.units.s[after.units.id.indexOf(opaqueId(SALT, "munito", "old"))], STATES.indexOf("sleeping"), "the state change shows up within a minute");
+  rows = [];
+  t = NOW + 150_000; await p.pollNow();
+  t = NOW + 215_000; await p.pollNow();
+  const gone = decode(p.snapshot!);
+  assert.ok(gone.units.s.every((s) => s === STATES.indexOf("stopped")) || gone.units.n === 0, "vanished units are shown as stopped (we saw them stop), none stays live");
+});
+
+test("privacy: ids are re-salted at least every 24 hours and on restart, and the jitter and buckets re-draw with them", async () => {
+  let t = NOW;
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => t, log: () => {}, fetchImpl: fakeProviders([], munitoRows([row("a"), row("b")])) });
+  await p.pollNow();
+  const first = decode(p.snapshot!).units.id;
+  t += 23 * 3_600_000; await p.pollNow();
+  assert.deepEqual(decode(p.snapshot!).units.id, first, "stable inside the rotation period");
+  t += 2 * 3_600_000; await p.pollNow();
+  const next = decode(p.snapshot!).units.id;
+  assert.ok(next.every((i) => !first.includes(i)), "new ids after 24 hours");
+  t += 25 * 3_600_000; await p.pollNow();
+  assert.ok(decode(p.snapshot!).units.id.every((i) => !next.includes(i) && !first.includes(i)));
+  const fast = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => t, log: () => {}, saltRotateHours: 1, fetchImpl: fakeProviders([], munitoRows([row("a")])) });
+  await fast.pollNow(); const f1 = decode(fast.snapshot!).units.id[0];
+  t += 3_700_000; await fast.pollNow();
+  assert.notEqual(decode(fast.snapshot!).units.id[0], f1, "a shorter period is honoured");
+  const slow = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => t, log: () => {}, saltRotateHours: 1000, fetchImpl: fakeProviders([], munitoRows([row("a")])) });
+  await slow.pollNow(); const s1 = decode(slow.snapshot!).units.id[0];
+  t += 25 * 3_600_000; await slow.pollNow();
+  assert.notEqual(decode(slow.snapshot!).units.id[0], s1, "the period is capped at 24 hours");
+  const restart = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { log: () => {}, fetchImpl: fakeProviders([], munitoRows([row("a")])) });
+  const restart2 = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { log: () => {}, fetchImpl: fakeProviders([], munitoRows([row("a")])) });
+  await restart.pollNow(); await restart2.pollNow();
+  assert.notEqual(decode(restart.snapshot!).units.id[0], decode(restart2.snapshot!).units.id[0], "a new process draws a new random salt");
+});
+
+test("privacy: generatedAt is jittered into the past and different snapshots do not share a rounding", async () => {
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], munitoRows([row("a")])) });
+  const seen = new Set<string>();
+  for (let i = 0; i < 25; i++) { await p.pollNow(); const g = decode(p.snapshot!).generatedAt; seen.add(g); const d = NOW - Date.parse(g); assert.ok(d >= 0 && d <= 30_000, `${d}`); }
+  assert.ok(seen.size > 5, "the jitter varies from snapshot to snapshot");
+});
+
+test("privacy: units are listed in opaque-id order, so the document order says nothing about creation, listing or stop order", async () => {
+  const rows = Array.from({ length: 60 }, (_, i) => row(`o${String(i).padStart(2, "0")}`, { created_at: iso(10 + i) }));
+  const p = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], munitoRows(rows)) });
+  await p.pollNow();
+  const ids = decode(p.snapshot!).units.id;
+  assert.deepEqual([...ids], [...ids].sort());
+  const reversed = createFeedProducerFromEnv({ MUNITO_API_KEY: K.munito }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], munitoRows([...rows].reverse())) });
+  await reversed.pollNow();
+  assert.deepEqual(decode(reversed.snapshot!).units.id, ids, "the same units in a different provider order give the same document order");
 });

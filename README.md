@@ -18,7 +18,7 @@ Starbox is split in two, so an API key never goes anywhere near a browser:
 providers' list APIs -> producer (keys, in memory) -> GET /feed.json -> Starbox (any browser, GitHub Pages)
 ```
 
-- The **producer** (`starbox feed`, a Node process or the Docker image in this repo) holds the provider keys, polls the providers' *list* endpoints through a hard-coded read-only allowlist and publishes ONE anonymous snapshot, `sandbox-activity-feed/v1`: opaque unit ids, state, size, zone label and rounded timestamps; no names, hosts, IPs, metadata, raw errors or account ids. Spec, security model, env contract and deployment notes: [`FEED.md`](FEED.md).
+- The **producer** (`starbox feed`, a Node process or the Docker image in this repo) holds the provider keys, polls the providers' *list* endpoints through a hard-coded read-only allowlist and publishes ONE anonymous snapshot, `sandbox-activity-feed/v2`: provider, state, size, an opaque id that is re-salted every day, and coarse age buckets, with every change shown 0 to 60 s late; no names, hosts, IPs, metadata, zones, repos, exact times, raw errors or account ids. Spec, security model, env contract and deployment notes: [`FEED.md`](FEED.md).
 - **Starbox** (this frontend) only reads feeds. It has no provider code and no key fields. Feeds come from a build-time seed (`VITE_STARBOX_FEEDS`), a runtime `STARBOX_CONFIG.feeds` list, `?feed=<url>` (asks for confirmation) and the Feeds dialog (stored in `localStorage`); every enabled feed is merged into one fleet. The built-in **Demo** feed needs nothing.
 
 ## Quick start (local, 2 steps)
@@ -43,9 +43,9 @@ Starbox shows currently existing sandboxes plus the ones that stopped in the las
 
 Starbox was called Simbox. Everything old keeps working: the `simbox` bin is an alias of `starbox`; every `STARBOX_*` variable also reads its legacy `SIMBOX_*` name (`STARBOX_PORT`, `STARBOX_HOST`, `STARBOX_ALLOWED_HOSTS`, `STARBOX_POLL_SECONDS`, `STARBOX_FULL_POLL_SECONDS`, `STARBOX_OPEN`, and the build-time `STARBOX_BASE` / `VITE_STARBOX_*`); `window.SIMBOX_CONFIG` is still read and `indexHtml()` sets both; the fleet JSON keeps `"simbox": 1` next to `"starbox": 1`. When installing from git, the dependency *key* names the folder in `node_modules`, so `"simbox": "github:goums/starbox#<sha>"` keeps `import … from "simbox/server"` working, while `"starbox": "github:goums/starbox#<sha>"` gives `starbox/server`. Old `github:goums/simbox#<sha>` URLs keep resolving through GitHub's rename redirect.
 
-## Zones: what the labels mean
+## Zones: internal to the producer
 
-Zones are secondary information: the project key Starbox derives for every sandbox is shown in the selection panel (and per faction in the town panel), not on the map. Providers have no common "project" concept, so each adapter picks the best field it has, and the zone label shows where it came from, e.g. `Munito · env`, `Orble · project`, `Lizard · template` (a zone fed by several providers shows the main source plus `+N`). Click a zone label for the full name and every provider field behind it; long ids are shortened to a prefix plus the last 6 characters, and the full value is in the tooltip.
+Zones are **never published and never shown**: format v2 has no zone field and the app has no zone UI. Each adapter still derives a raw zone per sandbox (the field below), because a producer uses it for exactly one thing, deciding which units one deployment publishes when two deployments share provider accounts (`FEED_ZONE_INCLUDE` / `FEED_ZONE_EXCLUDE`, [`FEED.md`](FEED.md) section 3). Providers have no common "project" concept, so each adapter picks the best field it has:
 
 | Provider | Zone comes from (first match wins) |
 |---|---|
@@ -71,7 +71,7 @@ Sandboxes with none of these but a shared name prefix (two or more units, e.g. `
 ## Security
 
 - Keys live only in the producer's environment. The producer can only make allowlisted `GET`/list calls (two Connect-RPC providers use a `POST` list call), never follows redirects, caps response sizes and refuses to publish a document that contains a configured key (raw or encoded). Its HTTP surface is `GET /feed.json` and `GET /healthz`; nothing a client sends reaches a provider. Full model, tests and the adversarial review findings: [`FEED.md`](FEED.md).
-- The feed is public by design and contains no identifying data. Zone labels are exposed only through an explicit `FEED_ZONE_MAP`; everything else becomes `zone-<hash>`.
+- The feed is public by design and carries only provider, state, size, a daily-rotated opaque id and coarse timing buckets (format v2): no zones, repos, names, environments or exact times, and every change is delayed 0 to 60 s so it cannot be lined up with public CI run times. What an observer can still infer is stated in [`FEED.md`](FEED.md) section 2.
 - The frontend ships no provider clients or key fields (a test enforces it) and purges credentials older versions stored in `localStorage`. No telemetry, no third-party proxy.
 - Use least-privilege/read-only provider keys where available (the producer only lists sandboxes).
 

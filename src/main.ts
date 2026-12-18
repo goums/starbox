@@ -102,7 +102,8 @@ function applyView() {
   const extra = all.filter(u => u.state === "stopped" && !hidden.has(u.provider) && (showStopped || wrecks.has(u.id)));
   if (extra.length) {
     const perProvider = new Map<ProviderId, number>();
-    const newest = extra.sort((a, b) => (b.stoppedAt ?? b.createdAt ?? "").localeCompare(a.stoppedAt ?? a.createdAt ?? ""));
+    const recency = (u: Unit) => (u.stoppedBucket !== undefined ? `${9 - u.stoppedBucket}` : "") + (u.stoppedAt ?? u.createdAt ?? "");
+    const newest = extra.sort((a, b) => recency(b).localeCompare(recency(a)));
     for (const u of newest) {
       if (drawn.length >= SCENE_CAP) break;
       const n = perProvider.get(u.provider) ?? 0;

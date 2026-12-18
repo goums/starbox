@@ -31,7 +31,7 @@ export function respond(producer: Pick<FeedProducer, "snapshot" | "intervalSecon
   if (path === "/healthz") {
     const age = snap ? Math.max(0, Math.round((now - snap.builtAt) / 1000)) : -1;
     const ok = !!snap && age <= Math.max(120, 4 * producer.intervalSeconds);
-    return { status: ok ? 200 : 503, headers: { ...BASE, "content-type": "application/json", "cache-control": "no-store" }, body: head ? undefined : JSON.stringify(ok ? { ok: true, ageSeconds: age } : { ok: false }) };
+    return { status: ok ? 200 : 503, headers: { ...BASE, "content-type": "application/json", "cache-control": "no-store" }, body: head ? undefined : JSON.stringify({ ok }) };
   }
   if (!snap) return { status: 503, headers: { ...BASE, "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "retry-after": "5" }, body: head ? undefined : "No snapshot yet\n" };
   const enc = pickEncoding(headers.acceptEncoding);

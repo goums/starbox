@@ -1,10 +1,9 @@
 import { logoSvg } from "./logo";
 import { BY_ID, PROVIDERS } from "./providers";
 import type { ProviderId, Unit, UnitState } from "./types";
-import type { ProviderStatus } from "./feed";
+import { AGE_LABELS, STOPPED_LABELS, type ProviderStatus } from "./feed";
 import { providerDescription } from "./onboarding";
 import { portrait } from "./ui/portrait";
-import { shortZone, sourceLabel } from "./zones";
 import { settlementLabel, townTier } from "./factions";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -50,13 +49,13 @@ function details(u: Unit, facts: [string, string][]) {
 export function renderPanel(el: HTMLElement, u: Unit, onClose: () => void, onFocus: (id: string) => void) {
   const p = BY_ID[u.provider];
   const size = [u.vcpu && `${u.vcpu} vCPU`, u.memGb && `${u.memGb} GB RAM`].filter(Boolean).join(" · ");
-  const facts: [string, string][] = [["Provider", p.name], ["Zone", u.project?.trim() || "Unassigned"]];
-  const source = sourceLabel(u.projectSource);
-  if (source) facts.push(["Zone source", source]);
+  const facts: [string, string][] = [["Provider", p.name]];
   if (size) facts.push(["Size", size]);
   const duration = uptime(u.createdAt, u.stoppedAt), since = uptime(u.stoppedAt);
-  if (duration !== "—" && (u.state !== "stopped" || u.stoppedAt)) facts.push(["Uptime", duration]);
-  if (since !== "—") facts.push(["Stopped", `${since} ago`]);
+  if (u.ageBucket !== undefined) facts.push(["Age", AGE_LABELS[u.ageBucket]]);
+  else if (duration !== "—" && (u.state !== "stopped" || u.stoppedAt)) facts.push(["Uptime", duration]);
+  if (u.stoppedBucket) facts.push(["Stopped", `${STOPPED_LABELS[u.stoppedBucket]} ago`]);
+  else if (since !== "—") facts.push(["Stopped", `${since} ago`]);
   el.className = "bay selected";
   el.style.setProperty("--c", p.color);
   el.innerHTML = `<div class="portrait"><img src="${portrait(u.provider)}" alt="${esc(p.unitName)}">
@@ -65,7 +64,7 @@ export function renderPanel(el: HTMLElement, u: Unit, onClose: () => void, onFoc
       <div class="unit-head"><h3 title="${esc(u.name)}">${esc(u.name)}</h3>
         <span class="badge ${esc(u.state)}">${esc(u.state)}</span>
         <button id="pn-close" aria-label="Deselect" title="Deselect (Esc)">×</button></div>
-      <dl>${facts.map(([label, value]) => `<div class="${label === "Zone" || label === "Size" ? "wide" : ""}"><dt>${label}</dt><dd title="${esc(value)}">${esc(value)}</dd></div>`).join("")}</dl>
+      <dl>${facts.map(([label, value]) => `<div class="${label === "Size" ? "wide" : ""}"><dt>${label}</dt><dd title="${esc(value)}">${esc(value)}</dd></div>`).join("")}</dl>
       <div class="unit-actions"><button id="pn-focus">Focus <kbd>F</kbd></button>
         <button id="pn-details">Details</button></div>
     </div>`;
@@ -74,14 +73,14 @@ export function renderPanel(el: HTMLElement, u: Unit, onClose: () => void, onFoc
   el.querySelector("#pn-details")!.addEventListener("click", () => details(u, facts));
 }
 
-/** Bottom-console details for a clicked faction town: its size, unit states, and which zones its sandboxes belong to (zones are secondary information). */
+/** Bottom-console details for a clicked faction town: its size, unit states and the machine sizes of its running sandboxes. */
 export function renderFaction(el: HTMLElement, provider: ProviderId, members: Unit[], onClose: () => void, onFocus: () => void) {
   const p = BY_ID[provider];
   const running = members.filter(u => u.state === "running").length;
   const counts = states.map(state => ({ state, n: members.filter(u => u.state === state).length }));
-  const zones = new Map<string, number>();
-  for (const u of members) if (u.state !== "stopped") zones.set(u.project?.trim() || "", (zones.get(u.project?.trim() || "") ?? 0) + 1);
-  const list = [...zones].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const sizes = new Map<string, number>();
+  for (const u of members) if (u.state !== "stopped") { const k = u.vcpu ? `${u.vcpu} vCPU${u.memGb ? ` · ${u.memGb} GB` : ""}` : "size unknown"; sizes.set(k, (sizes.get(k) ?? 0) + 1); }
+  const list = [...sizes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   el.className = "bay summary zone faction";
   el.style.setProperty("--c", p.color);
   el.innerHTML = `<div class="rollup">
@@ -91,8 +90,8 @@ export function renderFaction(el: HTMLElement, provider: ProviderId, members: Un
     <div class="unit-actions"><button id="zn-focus">Focus <kbd>F</kbd></button><button id="zn-close" aria-label="Close faction" title="Close (Esc)">×</button></div>
   </div>
   <div class="manifest">
-    <h2><i></i>Zones <span>${list.length} ${list.length === 1 ? "zone" : "zones"} · secondary</span></h2>
-    <div class="zone-src">${list.slice(0, 12).map(([zone, n]) => `<div title="${esc(zone || "No zone")}"><span>${esc(zone ? shortZone(zone) : "No zone")}</span><b>${n}</b></div>`).join("") || "<div><span>no active sandboxes</span></div>"}</div>
+    <h2><i></i>Sizes <span>${list.length} ${list.length === 1 ? "size" : "sizes"} running</span></h2>
+    <div class="zone-src">${list.slice(0, 12).map(([size, n]) => `<div title="${esc(size)}"><span>${esc(size)}</span><b>${n}</b></div>`).join("") || "<div><span>no active sandboxes</span></div>"}</div>
   </div>`;
   el.querySelector("#zn-close")!.addEventListener("click", onClose);
   el.querySelector("#zn-focus")!.addEventListener("click", onFocus);

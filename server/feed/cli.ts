@@ -3,7 +3,7 @@ import { ALLOWED_HOSTS } from "./guard";
 import { serveFeed } from "./http";
 import { createFeedProducerFromEnv } from "./producer";
 
-const HELP = `starbox feed: publish an anonymous sandbox activity feed (sandbox-activity-feed/v1)
+const HELP = `starbox feed: publish an anonymous sandbox activity feed (sandbox-activity-feed/v2)
 
 Usage: starbox feed [--port N] [--host ADDR] [--env FILE] [--hosts]
 

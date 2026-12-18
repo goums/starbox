@@ -22,6 +22,10 @@ export interface Unit {
   createdAt?: string;
   /** ISO timestamp of when the unit stopped, ended, or was destroyed. */
   stoppedAt?: string;
+  /** Feed units only: coarse age (0 under 5 min, 1 to 30 min, 2 to 2 h, 3 over 2 h) instead of a start time. */
+  ageBucket?: number;
+  /** Feed units only: coarse time since the unit stopped (1 under 5 min, 2 to 15 min, 3 to 30 min). */
+  stoppedBucket?: number;
   /** Current command, only when the provider exposes it */
   command?: string;
   /** Project key used to group units into bases; undefined => "Unassigned" camp */
