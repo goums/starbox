@@ -76,6 +76,12 @@ const cases: Case[] = [
   { id: "archil", url: /^https:\/\/control\.green\.eu-west-1\.aws\.prod\.archil\.com\/api\/sandboxes$/, auth: ["authorization", "Bearer KEY"], count: 3, extra: { region: "aws-eu-west-1" },
     pages: [{ success: true, data: { sandboxes: [{ sandbox_id: "11111111-1111-4111-8111-111111111111", name: "agent-work", status: "running", vcpu_count: 2, mem_size_mib: 2048, created_at: sb.created, base_image: "ubuntu:24.04", platform: "amd64" }, { sandbox_id: "22222222-2222-4222-8222-222222222222", name: "p", status: "paused", vcpu_count: 1, mem_size_mib: 512 }, { sandbox_id: "33333333-3333-4333-8333-333333333333", name: "s", status: "exited", finished_at: sb.created }] } }],
     expect: { name: "agent-work", state: "running", vcpu: 2, memGb: 2, createdAt: sb.created } },
+  { id: "groundbox", url: /^https:\/\/api\.groundbox\.dev\/v1\/sandboxes\?limit=200$/, auth: ["authorization", "Bearer KEY"], count: 3,
+    pages: [{ data: [{ id: "sbx_AbCd1234", status: "running", cpus: 4, memory_gb: 16, disk_gb: 40, created_at: sb.created, started_at: sb.created, stopped_at: null, metadata: { "ci-router-env": "staging", "ci-router-run": "run-9" }, template: { id: "tpl_1", name: "node-22", version: 2 }, checkout: { repo: "acme/api", ref: "main", path: "/work", push: false, status: "ready", error: null }, start: "warm", cost_micros: 1200 },
+                      { id: "sbx_EfGh5678", status: "paused", cpus: 2, memory_gb: 8, disk_gb: 20, created_at: sb.created, metadata: {} }], next_cursor: "cur_2" },
+            { data: [{ id: "sbx_IjKl9012", status: "stopped", cpus: 1, memory_gb: 2, created_at: sb.created, stopped_at: "2026-12-18T10:00:00Z", stop_reason: "timeout", metadata: {} }], next_cursor: null }],
+    expect: { id: "groundbox:sbx_AbCd1234", providerId: "sbx_AbCd1234", name: "run-9", state: "running", vcpu: 4, memGb: 16, diskGb: 40, createdAt: sb.created, project: "staging", projectSource: "metadata.ci_router_env" },
+    check: (c) => assert.match(c[1].url, /cursor=cur_2/) },
 ];
 
 for (const c of cases) {
@@ -151,6 +157,51 @@ test("boat: falls back to the legacy route on 403, sends X-Boat-Org, maps stoppe
   assert.equal(JSON.stringify(calls[0].headers).includes("team_1"), true);
   assert.equal(units[0].state, "stopped"); assert.equal(units[0].stoppedAt, "2026-12-16T10:00:00Z"); assert.equal(units[0].project, "base"); assert.equal(units[0].projectSource, "environment");
   assert.equal(units[1].state, "deploying");
+});
+
+test("groundbox: every status maps into the known vocabulary; stopped units carry stoppedAt; the repo checkout is the zone when no metadata names one", async () => {
+  const statuses = ["queued", "starting", "running", "pausing", "paused", "resuming", "shutting_down", "shut_down", "stopping", "stopped", "failed", "weird"];
+  stub([{ body: { data: statuses.map((status, i) => ({ id: `sbx_${i}`, status, cpus: 2, memory_gb: 4, stopped_at: "2026-12-18T10:00:00Z", ...(i === 0 ? { checkout: { repo: "acme/web", ref: null, path: "/w", push: false, status: "ready", error: null } } : {}) })), next_cursor: null } }]);
+  const u = await ADAPTERS.groundbox.list({ token: "KEY" });
+  assert.deepEqual(u.map((x) => x.state), ["deploying", "deploying", "running", "stopping", "sleeping", "deploying", "stopping", "stopped", "stopping", "stopped", "error", "error"]);
+  assert.equal(u[9].stoppedAt, "2026-12-18T10:00:00Z"); assert.equal(u[2].stoppedAt, undefined);
+  assert.equal(u[0].project, "acme/web"); assert.equal(u[0].projectSource, "repo"); assert.equal(u[1].project, undefined);
+  assert.equal(u[0].name, "sbx_0");
+  stub([{ body: { data: [{ id: "sbx_u", status: "running", metadata: { ci_router_env: "production", ci_router_run: "run-1" } }, { id: "sbx_p", status: "running", metadata: { project: "web", "ci-router-env": "staging" }, checkout: { repo: "acme/web" } }, { id: "sbx_n", status: "running", metadata: null }], next_cursor: null } }]);
+  const v = await ADAPTERS.groundbox.list({ token: "KEY" });
+  assert.deepEqual(v.map((x) => [x.name, x.project, x.projectSource]), [["run-1", "production", "metadata.ci_router_env"], ["sbx_p", "web", "metadata.project"], ["sbx_n", undefined, undefined]]);
+});
+
+test("groundbox: activeOnly asks for every status that is not over, with no stopped; a missing scope (403) and a bad key (401) are auth errors; 429 is http", async () => {
+  const calls = stub([{ body: { data: [{ id: "sbx_a", status: "running" }], next_cursor: null } }]);
+  await ADAPTERS.groundbox.list({ token: "KEY" }, undefined, { activeOnly: true });
+  const status = new URL(calls[0].url).searchParams.get("status")!.split(",");
+  assert.ok(status.includes("running") && status.includes("failed") && status.includes("paused") && !status.includes("stopped") && !status.includes("shut_down"));
+  const all = stub([{ body: { data: [], next_cursor: null } }]);
+  await ADAPTERS.groundbox.list({ token: "KEY" });
+  assert.equal(new URL(all[0].url).searchParams.get("status"), null);
+  stub([{ status: 403, body: { error: { code: "missing_scope", message: "x" } } }]);
+  await assert.rejects(ADAPTERS.groundbox.list({ token: "KEY" }), (e: ProviderError) => e.kind === "auth" && e.status === 403 && /sandboxes:read/.test(e.message));
+  stub([{ status: 401, body: {} }]);
+  await assert.rejects(ADAPTERS.groundbox.list({ token: "KEY" }), (e: ProviderError) => e.kind === "auth" && e.status === 401);
+  stub([{ status: 429, body: { error: { code: "rate_limited" } } }]);
+  await assert.rejects(ADAPTERS.groundbox.list({ token: "KEY" }), (e: ProviderError) => e.kind === "http" && e.status === 429);
+});
+
+test("groundbox: a body without a data array is a parse error; paging is capped even if the cursor never ends", async () => {
+  stub([{ body: { sandboxes: [] } }]);
+  await assert.rejects(ADAPTERS.groundbox.list({ token: "KEY" }), (e: ProviderError) => e.kind === "parse");
+  let n = 0;
+  globalThis.fetch = (async () => new Response(JSON.stringify({ data: [{ id: `sbx_${n++}`, status: "running" }], next_cursor: `c${n}` }), { status: 200 })) as typeof fetch;
+  assert.equal((await ADAPTERS.groundbox.list({ token: "KEY" })).length, 10);
+  n = 0;
+  n = 0;
+  await assert.rejects(ADAPTERS.groundbox.list({ token: "KEY" }, undefined, { activeOnly: true }), (e: ProviderError) => e.kind === "http" && /too long/.test(e.message));
+  globalThis.fetch = (async () => new Response(JSON.stringify({ data: [], next_cursor: "same" }), { status: 200 })) as typeof fetch;
+  await assert.rejects(ADAPTERS.groundbox.list({ token: "KEY" }), (e: ProviderError) => e.kind === "parse" && /cursor/.test(e.message));
+  stub([{ body: { data: [null, 7, { id: "sbx_ok", status: "running", metadata: { ci_router_env: 0, "ci-router-env": "production", name: "" , "ci-router-run": "r1" } }], next_cursor: null } }]);
+  const [ok, ...rest] = await ADAPTERS.groundbox.list({ token: "KEY" });
+  assert.equal(rest.length, 0); assert.equal(ok.project, "production"); assert.equal(ok.name, "r1");
 });
 
 test("avrea: finds its organization from the service token, then from the user, and lists each", async () => {

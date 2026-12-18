@@ -6,7 +6,7 @@ const PROJECTS = ["api-gateway","web-frontend","ml-training","data-pipeline","mo
 const SOURCES: Partial<Record<ProviderId, string>> = {
   boat: "project", munito: "env", briq: "stack", instabox: "repo", luxor: "workspace", agents37: "template",
   runcloud: "fleet", lizard: "template", superserve: "project", orble: "project", depot: "org", styne: "project",
-  avrea: "repo",
+  avrea: "repo", groundbox: "repo",
 };
 const CI_ZONES = ["production", "staging", "scratch", "default", "ci-router-stg-7f3a9c21d84e", "run_01JHXQ8ZK4M2W9T6B3N5", "snap-0a1b2c3d4e5f6a7b"];
 const CI_PROVIDERS = new Set<ProviderId>(["munito", "orble", "lizard", "runcloud"]);

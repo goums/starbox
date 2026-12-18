@@ -67,6 +67,11 @@ const marks: Record<ProviderId, [viewBox: string, art: string]> = {
   `],
   archil: ["0 0 64 64", `<rect width="64" height="64" fill="#1e1918"/><path stroke="white" stroke-width="3.5" fill="none" d="M4 4h56v56H4z"/>
     <path fill="white" fill-rule="evenodd" d="M52.8 52.2h-2.7V40q0-2.3-2.3-2.3h-8.2q-1.8 0-2.8 1.6l-7.5 13H12.3l22.6-39.1 17.9-.1ZM50 20.4q-.3-2.1-2.3-.6l-8 13q-.9 2.1 1.1 2.1h6.8q2.4 0 2.4-2.4Z"/>`],
+  groundbox: ["0 0 32 32", `<rect width="32" height="32" rx="7" fill="#23211f" stroke="#36322e"/>
+    <g fill="none" stroke="#faf9f7" stroke-width="1.6" stroke-linejoin="round">
+      <polygon points="16,7.5 22,11 22,18 16,21.5 10,18 10,11"/>
+      <path d="M10 11 16 14.5 22 11M16 14.5V21.5"/>
+    </g><rect x="7" y="25" width="18" height="2" rx="1" fill="#e27d4e"/>`],
 };
 
 let instance = 0;

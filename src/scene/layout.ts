@@ -116,7 +116,7 @@ function cluster(units: Unit[], portrait: boolean) {
   const groups = new Map<ProviderId, Unit[]>(FACTIONS.map(id => [id, []]));
   for (const u of units) groups.get(u.provider)?.push(u);
   const bases = new Map(FACTIONS.map(id => [id, station(id, groups.get(id)!)]));
-  const grid = portrait ? FACTION_GRID[0].map((_, c) => FACTION_GRID.map(row => row[c])) : FACTION_GRID;
+  const grid = portrait ? FACTION_GRID[0].map((_, c) => FACTION_GRID.flatMap(row => row.slice(c, c + 1))) : FACTION_GRID;
   const spans = grid.map(row => row.map(id => bases.get(id)!));
   const gap = 6.5;
   let z = 0;

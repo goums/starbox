@@ -87,6 +87,11 @@ export const brands: Record<ProviderId, Brand> = {
     label: "Archive Ark", motif: "A coral vault spans twin disk platters and a spinning read head.",
     tagline: "The serverless runtime for intelligence.",
   },
+  groundbox: {
+    name: "Groundbox", chip: "#EC9168", hull: "#E27D4E", trim: "#23211F", glow: "#FAF9F7",
+    label: "Ground Hauler", motif: "A copper cab rides twin crawler skids behind a wide grading blade.",
+    tagline: "CI runners and Linux VMs for coding agents",
+  },
 };
 
 export const colors = Object.fromEntries(

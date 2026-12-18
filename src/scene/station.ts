@@ -14,6 +14,17 @@ const signs = [-1, 1];
 function crown(id: ProviderId) {
   const b = new Builder(), { hull, trim, glow, chip } = brands[id];
   switch (id) {
+    case "groundbox":
+      for (const s of signs) {
+        b.slab(trim, s * 1.54, .34, 0, .86, .68, 3.2, .16);
+        b.box(hull, s * 1.54, 1.7, 0, .49, 2.95, .72);
+        b.box(glow, s * 1.54, 2.52, .37, .24, .56, .04);
+      }
+      b.slab(hull, 0, 3.23, 0, 4.25, .54, 1.05, .14);
+      b.box(trim, 0, 2.68, 0, .24, .76, .24);
+      b.slab(chip, 0, 1.47, 0, 1.72, 1.72, 1.72, .12);
+      b.box(glow, 0, .17, .92, 2.3, .16, .18);
+      break;
     case "boat": {
       const rig = new Builder();
       for (const s of signs) {

@@ -1,7 +1,7 @@
 import type { ProviderId, UnitState } from "../../src/types";
 
 export const FORMAT = "sandbox-activity-feed/v1";
-export const PROVIDER_IDS: readonly ProviderId[] = ["boat", "munito", "briq", "instabox", "luxor", "agents37", "runcloud", "lizard", "celesto", "superserve", "orble", "depot", "styne", "avrea", "archil"];
+export const PROVIDER_IDS: readonly ProviderId[] = ["boat", "munito", "briq", "instabox", "luxor", "agents37", "runcloud", "lizard", "celesto", "superserve", "orble", "depot", "styne", "avrea", "archil", "groundbox"];
 export const STATES: readonly UnitState[] = ["running", "deploying", "sleeping", "stopping", "stopped", "error"];
 export const KINDS = ["none", "project", "repo", "env", "run", "stack", "template", "fleet", "workspace", "org", "prefix", "other"] as const;
 export const STATUSES = ["ok", "auth", "error", "disabled"] as const;

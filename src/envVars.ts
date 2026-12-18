@@ -27,6 +27,7 @@ export const ENV_SPECS: Record<ProviderId, EnvSpec> = {
   depot: { key: "DEPOT_API_KEY", aliases: ["DEPOT_TOKEN"], extra: { orgId: "DEPOT_ORG_ID" }, keyUrl: "https://depot.dev/orgs/_/settings (organization settings -> API tokens)" },
   avrea: { key: "AVREA_API_KEY", extra: { orgId: "AVREA_ORG_ID" }, keyUrl: "https://console.avrea.com (Settings -> Access tokens; docs: https://docs.avrea.com/access-tokens/)" },
   archil: { key: "ARCHIL_API_KEY", extra: { region: "ARCHIL_REGION" }, keyUrl: "https://console.archil.com (API keys; docs: https://docs.archil.com/api-reference/introduction)" },
+  groundbox: { key: "GROUNDBOX_API_KEY", keyUrl: "https://groundbox.dev (dashboard -> API keys, scope sandboxes:read; docs: https://groundbox.dev/docs/api)" },
   styne: { key: "STYNE_API_KEY", keyUrl: "https://styne.ai (dashboard -> API keys; docs: https://docs.styne.ai/api-v1)" },
 };
 

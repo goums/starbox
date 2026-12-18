@@ -6,7 +6,7 @@ import { reach } from "./station";
 
 const params = new URLSearchParams(location.search);
 const units: Unit[] = [];
-const levels = [9, 3, 25, 1, 8, 0, 60, 12, 5, 1, 3, 9, 0, 23, 6];
+const levels = [9, 3, 25, 1, 8, 8, 0, 60, 12, 5, 1, 3, 9, 0, 23, 6];
 let counter = 0;
 function sample(provider: ProviderId, i: number, state: UnitState = "running"): Unit {
   const name = "lab-" + i;
@@ -32,7 +32,7 @@ const field = createBattlefield({
   onUnitClick() {},
   onSelect(u) { if (u) chosen = u; update(); },
 });
-function update() { output.textContent = units.length ? `${units.length} units · ${chosen.provider} / ${chosen.state}` : "15 outposts"; }
+function update() { output.textContent = units.length ? `${units.length} units · ${chosen.provider} / ${chosen.state}` : `${FACTIONS.length} outposts`; }
 function sync() { field.setUnits(units); update(); }
 function inspect() { if (units.length) { field.select(chosen.id); field.focus(chosen.id); update(); } }
 function button(id: string, click: () => void) { document.getElementById(id)!.onclick = click; }

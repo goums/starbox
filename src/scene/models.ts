@@ -185,6 +185,21 @@ const shipyard: Record<ProviderId, Ship> = {
     arch.box(hull, 0, 0, 1.6, .89, .64, .34);
     b.add(arch, 0, 0, 0, 1, 0, -halfPi);
   },
+  groundbox(b, a, g, { hull, trim, glow }) {
+    b.slab(hull, 0, .42, -.12, 1.62, .55, 1.91, .19);
+    b.loft(trim, [[-.49, 1.08, .68, 1.18], [.19, 1.08, .68, 1.18], [.57, .96, .68, .74]], .1);
+    b.slab(hull, 0, 1.2, -.15, 1.17, .13, .83, .12);
+    for (const s of sides) {
+      b.slab(trim, s * .83, .29, -.12, .54, .58, 2.08, .16);
+      b.slab(hull, s * .83, .6, -.12, .45, .17, 1.66, .09);
+      for (const z of [-.7, -.3, .1, .5]) b.box("#514A44", s * 1.1, .28, z, .04, .35, .13);
+      b.box(trim, s * .68, .3, .83, .16, .18, .42);
+      g.box(glow, s * .39, 1.2, .27, .24, .075, .04);
+      g.box(glow, s * .83, .29, -1.17, .27, .17, .05);
+    }
+    a.loft(hull, [[.98, 2.42, .08, .66], [1.12, 2.42, .08, .66], [1.28, 2.42, .04, .16]], 0);
+    a.box(trim, 0, .1, 1.28, 2.45, .13, .08);
+  },
 };
 
 export function model(id: ProviderId) {

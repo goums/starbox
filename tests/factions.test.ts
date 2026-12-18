@@ -12,16 +12,17 @@ const fleet = (provider: ProviderId, running: number, other: Unit["state"] = "sl
 
 test("every provider is exactly one faction and the neighbour graph is symmetric and connected", () => {
   assert.deepEqual([...FACTIONS].sort(), PROVIDERS.map(p => p.id).sort());
-  assert.equal(new Set(FACTIONS).size, 15);
+  assert.equal(new Set(FACTIONS).size, 16);
   for (const a of FACTIONS) {
     assert.ok(neighbours(a).length >= 2, `${a} has neighbours`);
     for (const b of neighbours(a)) assert.ok(neighbours(b).includes(a), `${a}-${b} symmetric`);
   }
   const seen = new Set<string>([FACTIONS[0]]);
   for (const queue = [FACTIONS[0]]; queue.length;) for (const n of neighbours(queue.shift()!)) if (!seen.has(n)) { seen.add(n); queue.push(n); }
-  assert.equal(seen.size, 15);
+  assert.equal(seen.size, 16);
   assert.equal(borders.length, FACTIONS.reduce((n, id) => n + neighbours(id).length, 0) / 2);
-  assert.ok(FACTION_GRID.every(row => row.length === 5));
+  assert.deepEqual(FACTION_GRID.map(row => row.length), [6, 5, 5]);
+  assert.deepEqual([...neighbours("groundbox")].sort(), ["archil", "avrea", "depot", "orble"]);
 });
 
 test("town tier follows the running count: outpost when empty, then camp, village, town, city, capital", () => {
@@ -54,7 +55,8 @@ test("layout always has one town per provider, grows with running VMs and never 
 
 test("portrait layout keeps all factions and stacks them taller than wide", () => {
   const wide = layout(fleet("boat", 12)), tall = layout(fleet("boat", 12), true);
-  assert.equal(tall.bases.length, 15);
+  assert.equal(tall.bases.length, 16);
+  assert.ok(tall.bases.every(b => Number.isFinite(b.x) && Number.isFinite(b.z)));
   assert.ok(tall.depth > wide.depth && tall.width < wide.width);
 });
 
@@ -66,7 +68,8 @@ test("every faction has its own ladder of six settlement names and the tier stay
     assert.equal(new Set(names).size, 6, `${id} names are distinct`);
     ladders.add(names.join("|"));
   }
-  assert.equal(ladders.size, 15, "no two factions share a ladder");
+  assert.equal(ladders.size, 16, "no two factions share a ladder");
+  assert.equal(settlementLabel("groundbox", 5), "Groundworks · T5");
   assert.equal(settlementName("boat", 2), "Docks");
   assert.equal(settlementName("briq", 5), "Monolith");
   assert.equal(settlementLabel("boat", 2), "Docks · T2");

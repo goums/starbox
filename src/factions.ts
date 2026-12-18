@@ -3,7 +3,7 @@ import type { ProviderId } from "./types";
 
 /** Home territory of every provider. Rows are laid out left to right; odd rows sit half a cell to the right (hex offset). Neighbours share a border and skirmish with each other. */
 export const FACTION_GRID: ProviderId[][] = [
-  ["munito", "briq", "styne", "archil", "depot"],
+  ["munito", "briq", "styne", "archil", "groundbox", "depot"],
   ["luxor", "boat", "instabox", "orble", "avrea"],
   ["agents37", "superserve", "celesto", "lizard", "runcloud"],
 ];
@@ -45,6 +45,7 @@ export const SETTLEMENTS: Record<ProviderId, readonly [string, string, string, s
   styne: ["Probe", "Sample", "Lab", "Range", "Institute", "Observatory"],
   avrea: ["Waypoint", "Relay", "Station", "Terminal", "Hub", "Spaceport"],
   archil: ["Shelf", "Stack", "Vault", "Archive", "Library", "Ark"],
+  groundbox: ["Plot", "Footing", "Foundation", "Build Yard", "Runway", "Groundworks"],
 };
 export const settlementName = (provider: ProviderId, tier: number) => SETTLEMENTS[provider][Math.max(0, Math.min(5, tier))];
 /** Name and tier together, so growth stays readable: "Docks · T3". */

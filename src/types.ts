@@ -1,6 +1,6 @@
 export type ProviderId =
   | "boat" | "munito" | "briq" | "instabox" | "luxor" | "agents37" | "runcloud"
-  | "lizard" | "celesto" | "superserve" | "orble" | "depot" | "styne" | "avrea" | "archil";
+  | "lizard" | "celesto" | "superserve" | "orble" | "depot" | "styne" | "avrea" | "archil" | "groundbox";
 
 export type UnitState = "running" | "sleeping" | "deploying" | "stopping" | "stopped" | "error";
 

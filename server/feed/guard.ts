@@ -22,6 +22,7 @@ export const ALLOWLIST: Readonly<Record<ProviderId, readonly Rule[]>> = Object.f
     { method: "GET", host: "api.avrea.com", path: "/users/me/organizations" },
     { method: "GET", host: "api.avrea.com", path: "/orgs/{org_id}/vms", pathRegex: /^\/orgs\/[A-Za-z0-9_-]{1,80}\/vms$/ },
   ],
+  groundbox: [{ method: "GET", host: "api.groundbox.dev", path: "/v1/sandboxes" }],
   archil: [
     { method: "GET", host: "control.green.us-east-1.aws.prod.archil.com", path: "/api/sandboxes" },
     { method: "GET", host: "control.green.eu-west-1.aws.prod.archil.com", path: "/api/sandboxes" },

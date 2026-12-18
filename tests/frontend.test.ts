@@ -61,7 +61,7 @@ test("invalid columns, numbers, dictionaries or envelope reject the whole docume
   }
 });
 
-test("13 and 15 provider feeds resolve units by each feed's own dictionary, including reordered and unknown ids", () => {
+test("13, 15 and 16 provider feeds resolve units by each feed's own dictionary, including reordered and unknown ids", () => {
   const doc = document();
   assert.equal(parseFeed(doc).providers.length, 13);
   doc.providers.push(...["avrea", "archil"].map(id => ({ ...doc.providers[1], id })));
@@ -69,6 +69,12 @@ test("13 and 15 provider feeds resolve units by each feed's own dictionary, incl
   const current = parseFeed(doc);
   assert.equal(current.providers.length, 15);
   assert.deepEqual(current.units.map(u => u.provider), ["avrea", "archil"]);
+  doc.providers.push({ ...doc.providers[1], id: "groundbox" });
+  doc.units.p = [13, 15];
+  assert.equal(parseFeed(doc).providers.length, 16);
+  assert.deepEqual(parseFeed(doc).units.map(u => u.provider), ["avrea", "groundbox"]);
+  doc.providers.pop();
+  doc.units.p = [13, 14];
   assert.equal(zoneSubtitle("production", current.units.slice(0, 1)), "Avrea · env");
   doc.providers.reverse();
   doc.units.p = [0, 1];
@@ -80,7 +86,7 @@ test("13 and 15 provider feeds resolve units by each feed's own dictionary, incl
   doc.units.p[0] = 15;
   assert.throws(() => parseFeed(doc), /provider index/);
   const demo = new DemoFleet().snapshot();
-  for (const id of ["archil", "avrea"]) assert.ok(demo.some(u => u.provider === id && u.state !== "stopped"));
+  for (const id of ["archil", "avrea", "groundbox"]) assert.ok(demo.some(u => u.provider === id && u.state !== "stopped"));
 });
 
 test("every feed merges into one fleet: no sectors or labels, unique ids, fair cap per provider", () => {
@@ -92,7 +98,7 @@ test("every feed merges into one fleet: no sectors or labels, unique ids, fair c
   assert.deepEqual(mergeFeeds([a.units]), a.units);
   assert.deepEqual(mergeFeeds([]), []);
   const map = layout(units);
-  assert.equal(map.bases.length, 15);
+  assert.equal(map.bases.length, 16);
   assert.deepEqual(map.bases.map(b => b.key), FACTIONS);
   assert.equal(map.bases.find(b => b.key === "munito")!.members.length, 4);
   assert.deepEqual(limitFleet(units, 2).map(u => u.provider), ["munito", "munito"]);

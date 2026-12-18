@@ -15,6 +15,8 @@ test("every provider has brand lines that are short, and briq has its own voice 
   }
   const briq = FLAVORS.briq;
   assert.ok(briq.pitch! < 1 && briq.rate! >= 1 && briq.voice?.test("Fred"));
+  const groundbox = flavorOf("groundbox");
+  assert.ok(groundbox.brand.length >= 4 && groundbox.pitch < 1 && groundbox.rate > 1);
 });
 
 test("a share of running and sleeping lines come from the provider's own claims, never when stopped or in trouble", () => {

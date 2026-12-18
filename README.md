@@ -1,12 +1,12 @@
 # ✦ Starbox
 
-Every sandbox/VM you have running, across 15 sandbox providers, as ships in a 3D real-time-strategy space scene inspired by classic space-platform maps: each provider is a faction with its own town on a metal deck platform in its brand colours, neighbouring towns are joined by bridges, every sandbox is a ship parked or flying around its faction's town, and a town grows with its count of running VMs (an empty faction is a small outpost). Neighbouring factions skirmish from time to time, and a sandbox that stops is shot down by a neighbour and left as a wreck. A fixed-angle RTS camera and a bottom console (sector map, selection portrait and info, command card) round it out. All art is original.
+Every sandbox/VM you have running, across 16 sandbox providers, as ships in a 3D real-time-strategy space scene inspired by classic space-platform maps: each provider is a faction with its own town on a metal deck platform in its brand colours, neighbouring towns are joined by bridges, every sandbox is a ship parked or flying around its faction's town, and a town grows with its count of running VMs (an empty faction is a small outpost). Neighbouring factions skirmish from time to time, and a sandbox that stops is shot down by a neighbour and left as a wreck. A fixed-angle RTS camera and a bottom console (sector map, selection portrait and info, command card) round it out. All art is original.
 
 ![Starbox space fleet](docs/overview.jpg)
 
 Each provider flies its own original ship, drawn to evoke the brand (palette, mascot or logo motif), not copied from it:
 
-![The 15 provider ships](docs/ships.jpg)
+![The 16 provider ships](docs/ships.jpg)
 
 **Hosted:** https://goums.github.io/starbox/ (path `/simbox/` until the rename is live). It opens on the two ci-router feeds, staging (`https://feed.stg.ci-router.com/feed.json`) and production (`https://feed.ci-router.com/feed.json`, not live until its release ships); every feed is merged into one fleet, and a feed that is offline contributes nothing (its status is in the Feeds dialog). They are set in the Pages workflow via the `STARBOX_FEEDS` repository variable (`name=url,name=url`) or its built-in default; the built-in Demo and any other feed can be added from the Feeds dialog.
 
@@ -64,6 +64,7 @@ Zones are secondary information: the project key Starbox derives for every sandb
 | Styne | metadata `project`, then `repo` |
 | Avrea | `repository_full_name` (kind repo); otherwise none |
 | Archil | none (the list API has no label or metadata) |
+| Groundbox | metadata `project`, `repo`, `ci_router_env` or `ci-router-env`, `ci_router_run` or `ci-router-run`, then the checkout repo |
 
 Sandboxes with none of these but a shared name prefix (two or more units, e.g. `api-…`) are grouped as `name prefix`; the rest go to the Unassigned salvage platform. `npx github:goums/starbox --inspect-zones` prints, per provider, the zone names found (id-like segments masked, e.g. `ci-router-stg-<id>`) with the field that produced each.
 
@@ -151,8 +152,8 @@ To build your own copy of the frontend: `STARBOX_BASE=/admin/starbox/ VITE_STARB
 
 - One unit model per provider (Boat → sailboats, Lizard → lizards, Depot → forklifts, Styne → pigs…), scaled by vCPU/RAM.
 - Click a unit: a voice line (Web Speech API, per-provider pitch/rate, state-aware lines) and the console shows its portrait, provider, id, size, state, uptime, region and metadata. Hotkeys: F focus, N next base, I cycle idle units, H reset camera, R refresh, T stopped toggle, K providers, M mute, ? help; WASD/drag pan, wheel zoom, Q/E rotate.
-- Bubbles for sleeping / deploying / running (and the current command when a provider exposes it; none of the 15 list APIs do today).
-- Units grouped into **faction towns** by provider (15 fixed territories on a hex-offset grid, neighbours skirmish); a town's tier (outpost, camp, village, town, city, capital) follows its running-VM count, and the zone/project is secondary info in the panels.
+- Bubbles for sleeping / deploying / running (and the current command when a provider exposes it; none of the 16 list APIs do today).
+- Units grouped into **faction towns** by provider (16 fixed territories on a hex-offset grid, neighbours skirmish); a town's tier (outpost, camp, village, town, city, capital) follows its running-VM count, and the zone/project is secondary info in the panels.
 - **Faction fights**: a random skirmish every 20 to 40 seconds between neighbouring factions (nothing changes in the fleet), and a ship of a neighbouring faction shoots down a sandbox when it stops, leaving a wreck. At most 2 at a time, sounds follow the mute button, toggle in Settings (S), with buttons to start a skirmish or stop a demo sandbox.
 - Polling refresh; units spawn and despawn with animations. Demo mode (button in the UI, or `?demo=1`) works without any key.
 
@@ -160,7 +161,7 @@ To build your own copy of the frontend: `STARBOX_BASE=/admin/starbox/ VITE_STARB
 
 ## Providers
 
-boat, munito, briq, instabox, luxor, agents37, run.cloud, lizard, celesto, superserve, orble, depot, styne, avrea, archil. [`PROVIDERS.md`](PROVIDERS.md) has the API docs, auth, list endpoint, field mapping and CORS probe results for each. The adapters were written from docs and SDKs and are unit-tested against documented response shapes; they have not yet been validated against real accounts, so please report mismatches. Optional per-provider scoping variables (`LUXOR_WORKSPACE_ID`, `LIZARD_PROJECT_ID`, `ORBLE_PROJECT`, `DEPOT_ORG_ID`) are in `.env.example`.
+boat, munito, briq, instabox, luxor, agents37, run.cloud, lizard, celesto, superserve, orble, depot, styne, avrea, archil, groundbox. [`PROVIDERS.md`](PROVIDERS.md) has the API docs, auth, list endpoint, field mapping and CORS probe results for each. The adapters were written from docs and SDKs and are unit-tested against documented response shapes; they have not yet been validated against real accounts, so please report mismatches. Optional per-provider scoping variables (`LUXOR_WORKSPACE_ID`, `LIZARD_PROJECT_ID`, `ORBLE_PROJECT`, `DEPOT_ORG_ID`) are in `.env.example`.
 
 ## Develop
 

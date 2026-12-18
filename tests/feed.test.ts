@@ -7,7 +7,7 @@ import { createFeedProducer, createFeedProducerFromEnv, type FeedProducer } from
 import { serveFeed, respond, pickEncoding } from "../server/feed/http";
 import { keySetsFromEnv, keySetsFromKeys, tokenOwners } from "../server/feed/keys";
 import { nameZone, parseNameZones, parseZoneMap, parseZonePatterns, publishedZone, zoneSelected } from "../server/feed/zonemap";
-import { validateDocument, PROVIDER_IDS, STATES, type FeedDocument } from "../server/feed/spec";
+import { validateDocument, KINDS, PROVIDER_IDS, STATES, type FeedDocument } from "../server/feed/spec";
 import { opaqueId } from "../server/feed/anonymize";
 
 const SALT = Buffer.alloc(32, 7);
@@ -113,7 +113,7 @@ test("every allowlist entry is a list call and the host list matches the table i
     assert.ok(rules.length === ({ boat: 2, avrea: 3, archil: 4 } as Record<string, number>)[provider] || rules.length === 1, provider);
     for (const r of rules) { assert.ok(/(sandboxes|briqs|machines|instances|computers|boxes|vms|ListSandboxes|ListWorkspaceSandboxes|self|organizations)$/.test(r.path), r.path); assert.ok(r.method === "GET" || r.bodyKeys); }
   }
-  assert.equal(ALLOWED_HOSTS.length, 18);
+  assert.equal(ALLOWED_HOSTS.length, 19);
   assert.ok(Object.isFrozen(ALLOWLIST));
 });
 
@@ -139,16 +139,16 @@ test("GuardViolation messages never contain a key", () => {
 });
 
 // ---------- every real adapter passes the guard ----------
-test("all 15 provider adapters only make calls the guard allows (hosts, paths, methods, headers)", async () => {
+test("all 16 provider adapters only make calls the guard allows (hosts, paths, methods, headers)", async () => {
   const env: Record<string, string> = {
     BOAT_API_KEY: "CANARY-b1-aaaaaaaa", MUNITO_API_KEY: "CANARY-m1-aaaaaaaa", BRIQ_API_KEY: "CANARY-q1-aaaaaaaa", INSTABOX_API_KEY: "CANARY-i1-aaaaaaaa",
     LUXOR_API_KEY: "CANARY-l1-aaaaaaaa", LUXOR_WORKSPACE_ID: "ws1", AGENTS37_API_KEY: "CANARY-a1-aaaaaaaa", RUNCLOUD_API_KEY: "CANARY-r1-aaaaaaaa",
     LIZARD_API_KEY: "CANARY-z1-aaaaaaaa", LIZARD_PROJECT_ID: "p1", CELESTO_API_KEY: "CANARY-c1-aaaaaaaa", SUPERSERVE_API_KEY: "CANARY-s1-aaaaaaaa",
     ORBLE_API_KEY: "CANARY-o1-aaaaaaaa", ORBLE_PROJECT: "op1", DEPOT_API_KEY: "CANARY-d1-aaaaaaaa", DEPOT_ORG_ID: "org1", STYNE_API_KEY: "CANARY-y1-aaaaaaaa",
-    AVREA_API_KEY: "CANARY-v1-aaaaaaaa", ARCHIL_API_KEY: "CANARY-h1-aaaaaaaa", ARCHIL_REGION: "aws-us-west-2",
+    AVREA_API_KEY: "CANARY-v1-aaaaaaaa", GROUNDBOX_API_KEY: "CANARY-g1-aaaaaaaa", ARCHIL_API_KEY: "CANARY-h1-aaaaaaaa", ARCHIL_REGION: "aws-us-west-2",
   };
   const calls: Call[] = [];
-  const p = createFeedProducerFromEnv(env, { salt: SALT, now: () => NOW, fetchImpl: (async (input: any, init?: any) => { calls.push({ method: init?.method ?? "GET", url: String(input) }); const u = String(input); return json(u.includes("agent37") ? { data: [] } : u.includes("archil.com") ? { success: true, data: { sandboxes: [] } } : u.includes("avrea.com") ? (u.includes("/vms") ? { data: [], pagination: {} } : { organization_id: "org1" }) : []); }) as typeof fetch, log: () => {} });
+  const p = createFeedProducerFromEnv(env, { salt: SALT, now: () => NOW, fetchImpl: (async (input: any, init?: any) => { calls.push({ method: init?.method ?? "GET", url: String(input) }); const u = String(input); return json(u.includes("agent37") ? { data: [] } : u.includes("archil.com") ? { success: true, data: { sandboxes: [] } } : u.includes("groundbox.dev") ? { data: [], next_cursor: null } : u.includes("avrea.com") ? (u.includes("/vms") ? { data: [], pagination: {} } : { organization_id: "org1" }) : []); }) as typeof fetch, log: () => {} });
   await p.pollNow();
   const byHost = new Map<string, Call[]>();
   for (const c of calls) { const u = new URL(c.url); byHost.set(u.hostname, [...(byHost.get(u.hostname) ?? []), c]); }
@@ -449,6 +449,16 @@ test("avrea and archil: only the documented list routes pass the guard", () => {
   assert.throws(() => checkRequest("https://api.avrea.com/orgs/org_1/vms", ar, t), GuardViolation, "key of another provider");
 });
 
+test("groundbox: only the documented sandbox list passes the guard", () => {
+  const t = tokenOwners(keySetsFromKeys({ groundbox: "CANARY-gbx-1234567890" }));
+  const g = { headers: { Authorization: "Bearer CANARY-gbx-1234567890" } };
+  for (const ok of ["https://api.groundbox.dev/v1/sandboxes", "https://api.groundbox.dev/v1/sandboxes?limit=200&status=running%2Cpaused&cursor=abc"]) assert.equal(checkRequest(ok, g, t).provider, "groundbox");
+  for (const bad of ["https://api.groundbox.dev/v1/sandboxes/sbx_1", "https://api.groundbox.dev/v1/sandboxes/sbx_1/exec", "https://api.groundbox.dev/v1/sandboxes/sbx_1/fork", "https://api.groundbox.dev/v1/keys", "https://api.groundbox.dev/v1/ci/runs", "https://api.groundbox.dev/v1/billing", "https://api.groundbox.dev/v1/sandboxes/../keys", "https://api.groundbox.dev/sandboxes", "https://groundbox.dev/v1/sandboxes", "http://api.groundbox.dev/v1/sandboxes", "https://api.groundbox.dev.evil.com/v1/sandboxes"]) assert.throws(() => checkRequest(bad, g, t), GuardViolation, bad);
+  for (const method of ["POST", "DELETE", "PUT", "PATCH"]) assert.throws(() => checkRequest("https://api.groundbox.dev/v1/sandboxes", { method, ...g, ...(method === "POST" ? { body: "{}" } : {}) }, t), GuardViolation, method);
+  assert.throws(() => checkRequest("https://api.groundbox.dev/v1/sandboxes", { headers: { Authorization: "Bearer CANARY-gbx-1234567890", "Idempotency-Key": "x" } }, t), GuardViolation);
+  assert.throws(() => checkRequest("https://api.groundbox.dev/v1/sandboxes", { headers: { Authorization: "Bearer CANARY-other-1234567890" } }, t), GuardViolation, "unknown key");
+});
+
 // ---------- zone include / exclude (two deployments, shared provider accounts) ----------
 function zoned(env: Record<string, string>) {
   const f = fakeProviders([], (url) => (url.hostname === "api.munito.ai" ? json({ has_more: false, data: [
@@ -481,6 +491,25 @@ test("zone filter: include/exclude on the RAW zone, before mapping, applied to l
   assert.equal(decode(both.snapshot!).units.n, 3);
   const mapped = zoned({ FEED_ZONE_INCLUDE: "production", FEED_ZONE_MAP: "production=Live" }); await mapped.pollNow();
   assert.deepEqual(decode(mapped.snapshot!).zones, ["Live"], "the filter sees the raw value, the map names it");
+});
+
+test("groundbox: ci-router's hyphenated metadata gives the production/staging zones (kind env) and the two deployments split one account; names, ids and repos stay out of the feed", async () => {
+  const rows = [
+    { id: "sbx_prodRun0001", status: "running", cpus: 2, memory_gb: 4, disk_gb: 20, created_at: iso(5), stopped_at: null, metadata: { "ci-router-env": "production", "ci-router-run": "SECRET-RUN-NAME" }, checkout: { repo: "secret-org/secret-repo", ref: null, path: "/w", push: false, status: "ready", error: null } },
+    { id: "sbx_stagRun0001", status: "paused", cpus: 4, memory_gb: 8, disk_gb: 20, created_at: iso(5), stopped_at: null, metadata: { "ci-router-env": "staging", "ci-router-run": "stg-run" } },
+    { id: "sbx_gone0000001", status: "stopped", cpus: 2, memory_gb: 4, disk_gb: 20, created_at: iso(50), stopped_at: new Date(NOW - 600_000).toISOString(), stop_reason: "timeout", metadata: { "ci-router-env": "production" } },
+  ];
+  const make = (env: Record<string, string>) => createFeedProducerFromEnv({ GROUNDBOX_API_KEY: "CANARY-gbx-aaaaaaaa", FEED_ZONE_MAP: "production=production,staging=staging", ...env }, { salt: SALT, now: () => NOW, log: () => {}, fetchImpl: fakeProviders([], (url) => (url.hostname === "api.groundbox.dev" ? json({ data: rows, next_cursor: null }) : undefined)) });
+  const all = make({}); await all.pollNow();
+  const d = decode(all.snapshot!);
+  const g = d.providers.find((x) => x.id === "groundbox")!;
+  assert.deepEqual([g.status, g.live, g.recent], ["ok", 2, 1]);
+  assert.deepEqual([...d.zones].sort(), ["production", "staging"]);
+  assert.ok(d.units.k.every((k) => KINDS[k] === "env"));
+  assert.ok(!all.snapshot!.json.toString().match(/SECRET|sbx_|stg-run|gbx/));
+  const prod = make({ FEED_ZONE_INCLUDE: "production,prod" }); await prod.pollNow();
+  const stg = make({ FEED_ZONE_EXCLUDE: "production,prod" }); await stg.pollNow();
+  assert.deepEqual([decode(prod.snapshot!).units.n, decode(stg.snapshot!).units.n], [2, 1]);
 });
 
 test("zone filter: JSON arrays, whitespace and bad input", () => {

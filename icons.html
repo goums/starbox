@@ -12,7 +12,7 @@
     header { display:flex; align-items:center; justify-content:space-between; margin-bottom:24px }
     h1 { font-size:24px; font-weight:500; margin:0; color:#98aec7 }
     strong { font-weight:750; color:#f0f8ff; margin-right:15px }
-    main { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:14px }
+    main { display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:14px }
     section { border:1px solid #2d415a; border-radius:6px; padding:13px 18px; background:#0c1829; display:flex; align-items:center; justify-content:space-between; gap:10px }
     h2 { margin:0 0 4px; font-size:18px; font-weight:650; color:var(--chip) }
     small, span { font:12px/1.4 ui-monospace,monospace; color:#9db9d5 }
@@ -25,7 +25,7 @@
   </style>
 </head>
 <body>
-  <header><h1><strong>Starbox</strong>Faction marks</h1><span>15 providers · SVG vs live source · 64 px</span></header>
+  <header><h1><strong>Starbox</strong>Faction marks</h1><span>16 providers · SVG vs live source · 64 px</span></header>
   <main></main>
   <script type="module">
     import { logoSvg } from "./src/logo.ts";
@@ -38,6 +38,7 @@
       superserve: "www.superserve.ai/favicon.svg", orble: "orble.tech/logo.svg",
       depot: "depot.dev/favicon-dark/favicon.svg", styne: "styne.ai/icon.svg",
       avrea: "avrea.com/favicon.svg", archil: "archil.com/icon.svg",
+      groundbox: "groundbox.dev/brand/mark.svg",
     };
     for (const [id, path] of Object.entries(sources)) {
       const section = document.createElement("section");
