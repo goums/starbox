@@ -39,12 +39,8 @@ export const briqAdapter: ProviderAdapter = {
     }
     return all.map((b) => {
       const state = String(b.state ?? "unknown");
+      const rawProject = b.stack ?? b.project ?? b.repo;
       const rawMeta = (b.labels ?? b.metadata ?? {}) as Record<string, unknown>;
-      // `stackId` is an opaque id, not a name, so it is not a project.
-      const [project, projectSource] = ([
-        [b.stack, "stack"], [b.project, "project"], [b.repo, "repo"], [rawMeta.project, "metadata.project"],
-        [rawMeta.repo, "metadata.repo"], [rawMeta["ci-router-env"], "metadata.ci_router_env"],
-      ] as const).find(([v]) => v != null && v !== "") ?? [];
       const size = typeof b.size === "string" && Object.hasOwn(SIZES, b.size) ? SIZES[b.size] : undefined;
       const volume = b.volume as { gb?: unknown } | null | undefined;
       return {
@@ -57,8 +53,8 @@ export const briqAdapter: ProviderAdapter = {
         diskGb: typeof b.diskGb === "number" ? b.diskGb : typeof volume?.gb === "number" ? volume.gb : undefined,
         region: typeof b.region === "string" ? b.region : undefined,
         createdAt: typeof b.createdAt === "string" ? b.createdAt : typeof b.created_at === "string" ? b.created_at : undefined,
-        project: project == null ? undefined : String(project),
-        projectSource,
+        project: rawProject == null ? undefined : String(rawProject),
+        projectSource: rawProject == null ? undefined : b.stack != null ? "stack" : b.project != null ? "project" : "repo",
         metadata: Object.fromEntries(Object.entries(rawMeta).map(([k, v]) => [k, String(v)])),
       };
     });

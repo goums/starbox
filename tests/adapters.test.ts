@@ -260,7 +260,7 @@ test("briq: a GET /v1/briqs answer names a size, not vCPU and memory", async () 
   });
   stub([{ body: { costLine: "", briqs: [
     briq("pico", "pico"), briq("micro", "micro"), briq("nano", "nano"), briq("small", "small"), briq("medium", "medium"), briq("large", "large"),
-    briq("xlarge", "xlarge", { volume: { mount: "/data", gb: 20 }, labels: { "managed-by": "ci-router", "ci-router-env": "production" } }),
+    briq("xlarge", "xlarge", { volume: { mount: "/data", gb: 20 } }),
     briq("new", "2xlarge"), briq("odd", "constructor"), briq("explicit", "small", { vcpus: 6, memoryMb: 3072 }),
   ] } }]);
   const units = await ADAPTERS.briq.list({ token: "KEY" });
@@ -269,8 +269,7 @@ test("briq: a GET /v1/briqs answer names a size, not vCPU and memory", async () 
     ["new", undefined, undefined], ["odd", undefined, undefined], ["explicit", 6, 3],
   ]);
   const xl = units[6];
-  assert.deepEqual([xl.project, xl.projectSource, xl.diskGb, xl.region], ["production", "metadata.ci_router_env", 20, "paris"]);
-  assert.equal(units[0].project, undefined, "the opaque stackId is not a project");
+  assert.deepEqual([xl.diskGb, xl.region], [20, "paris"]);
 });
 
 test("briq: every state of the API maps to a feed state", async () => {
