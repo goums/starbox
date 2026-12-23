@@ -3,6 +3,18 @@ import type { Credentials, ProviderAdapter, Unit } from "../types";
 import { ProviderError } from "../types";
 
 type Briq = Record<string, unknown> & { id: string; state?: string };
+
+// The list answer names a size, not its CPU and memory: https://briq.cloud/pricing
+// pico and micro are a fraction of one shared vCPU; the feed counts whole vCPUs, so they count as one.
+const SIZES: Record<string, { vcpu: number; memGb: number }> = {
+  pico: { vcpu: 1, memGb: 0.125 }, micro: { vcpu: 1, memGb: 0.25 }, nano: { vcpu: 1, memGb: 0.5 }, small: { vcpu: 1, memGb: 2 },
+  medium: { vcpu: 2, memGb: 4 }, large: { vcpu: 4, memGb: 8 }, xlarge: { vcpu: 8, memGb: 16 },
+};
+const STATES: Record<string, Unit["state"]> = {
+  creating: "deploying", starting: "deploying", resizing: "deploying", moving: "deploying", running: "running",
+  sleeping: "sleeping", paused: "sleeping", stopping: "stopping", destroying: "stopping",
+  stopped: "stopped", ended: "stopped", destroyed: "stopped", failed: "error", error: "error",
+};
 export const briqAdapter: ProviderAdapter = {
   id: "briq",
   async list(creds: Credentials, signal?: AbortSignal): Promise<Unit[]> {
@@ -29,16 +41,16 @@ export const briqAdapter: ProviderAdapter = {
       const state = String(b.state ?? "unknown");
       const rawProject = b.stack ?? b.project ?? b.repo;
       const rawMeta = (b.labels ?? b.metadata ?? {}) as Record<string, unknown>;
+      const size = typeof b.size === "string" && Object.hasOwn(SIZES, b.size) ? SIZES[b.size] : undefined;
+      const volume = b.volume as { gb?: unknown } | null | undefined;
       return {
         id: `briq:${b.id}`, provider: "briq", providerId: b.id,
         name: String(b.name ?? b.id),
-        state: state === "running" ? "running" : state === "sleeping" || state === "paused" ? "sleeping" :
-          state === "starting" || state === "creating" ? "deploying" : state === "stopping" ? "stopping" :
-          state === "stopped" || state === "ended" ? "stopped" : state === "failed" || state === "error" ? "error" : "stopped",
+        state: Object.hasOwn(STATES, state) ? STATES[state] : "stopped",
         rawState: state,
-        vcpu: typeof b.vcpus === "number" ? b.vcpus : undefined,
-        memGb: typeof b.memoryMb === "number" ? b.memoryMb / 1024 : typeof b.memory_mb === "number" ? b.memory_mb / 1024 : undefined,
-        diskGb: typeof b.diskGb === "number" ? b.diskGb : undefined,
+        vcpu: typeof b.vcpus === "number" ? b.vcpus : size?.vcpu,
+        memGb: typeof b.memoryMb === "number" ? b.memoryMb / 1024 : typeof b.memory_mb === "number" ? b.memory_mb / 1024 : size?.memGb,
+        diskGb: typeof b.diskGb === "number" ? b.diskGb : typeof volume?.gb === "number" ? volume.gb : undefined,
         region: typeof b.region === "string" ? b.region : undefined,
         createdAt: typeof b.createdAt === "string" ? b.createdAt : typeof b.created_at === "string" ? b.created_at : undefined,
         project: rawProject == null ? undefined : String(rawProject),

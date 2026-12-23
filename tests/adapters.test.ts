@@ -252,3 +252,28 @@ test("lizard: an explicit projectId or metadata.project wins over template", asy
   const u = await ADAPTERS.lizard.list({ token: "KEY" });
   assert.deepEqual(u.map((x) => [x.project, x.projectSource]), [["P", "projectId"], ["M", "metadata.project"], [undefined, undefined]]);
 });
+
+test("briq: a GET /v1/briqs answer names a size, not vCPU and memory", async () => {
+  const briq = (id: string, size: string, over: Record<string, unknown> = {}) => ({
+    id, labels: {}, teamId: "tm_1", stackId: "st_1", name: id, image: "alpine:3.22", size, state: "running", internalHost: `${id}.internal`,
+    endpoints: [], createdAt: "2026-12-23T10:00:00.000Z", startedAt: "2026-12-23T10:00:05.000Z", region: "paris", volume: null, ...over,
+  });
+  stub([{ body: { costLine: "", briqs: [
+    briq("pico", "pico"), briq("micro", "micro"), briq("nano", "nano"), briq("small", "small"), briq("medium", "medium"), briq("large", "large"),
+    briq("xlarge", "xlarge", { volume: { mount: "/data", gb: 20 } }),
+    briq("new", "2xlarge"), briq("odd", "constructor"), briq("explicit", "small", { vcpus: 6, memoryMb: 3072 }),
+  ] } }]);
+  const units = await ADAPTERS.briq.list({ token: "KEY" });
+  assert.deepEqual(units.map((u) => [u.providerId, u.vcpu, u.memGb]), [
+    ["pico", 1, 0.125], ["micro", 1, 0.25], ["nano", 1, 0.5], ["small", 1, 2], ["medium", 2, 4], ["large", 4, 8], ["xlarge", 8, 16],
+    ["new", undefined, undefined], ["odd", undefined, undefined], ["explicit", 6, 3],
+  ]);
+  const xl = units[6];
+  assert.deepEqual([xl.diskGb, xl.region], [20, "paris"]);
+});
+
+test("briq: every state of the API maps to a feed state", async () => {
+  const states = ["creating", "running", "stopping", "stopped", "sleeping", "starting", "resizing", "moving", "destroying", "destroyed", "error"];
+  stub([{ body: { costLine: "", briqs: states.map((state) => ({ id: state, name: state, size: "small", state })) } }]);
+  assert.deepEqual((await ADAPTERS.briq.list({ token: "KEY" })).map((u) => u.state), ["deploying", "running", "stopping", "stopped", "sleeping", "deploying", "deploying", "deploying", "stopping", "stopped", "error"]);
+});
